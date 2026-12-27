@@ -1,0 +1,137 @@
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1",
+    "CLAUDE_CODE_SHELL": "/opt/homebrew/bin/bash"
+  },
+  "settings": {
+    "hooks": {
+      "UserPromptSubmit": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_mark.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_mark.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ]
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/close_announce_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ]
+        }
+      ],
+      "PreToolUse": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Edit|Write|NotebookEdit|Bash"
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/long_run_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash"
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/process_name_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash"
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/budget_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash"
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/deployed_clone_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash"
+        }
+      ],
+      "PostToolUse": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash|Read|Grep|Glob|WebFetch|WebSearch|Skill|Agent|mcp__.*"
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/long_run_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash"
+        }
+      ],
+      "PostToolUseFailure": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash|Read|Grep|Glob"
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/long_run_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ],
+          "matcher": "Bash"
+        }
+      ]
+    }
+  },
+  "disallowed_tools": [
+    "Agent",
+    "Workflow",
+    "Artifact",
+    "ArtifactComments",
+    "ArtifactData",
+    "ShareOnboardingGuide",
+    "SendFeedback",
+    "ReportFindings",
+    "ListAgents",
+    "SendMessage"
+  ]
+}

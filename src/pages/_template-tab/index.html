@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root { --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --line: #d0d7de; --link: #0969da; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0d1117; --fg: #e6edf3; --muted: #8d96a0; --line: #30363d; --link: #58a6ff; }
+}
+:root[data-theme="dark"] { --bg: #0d1117; --fg: #e6edf3; --muted: #8d96a0; --line: #30363d; --link: #58a6ff; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--fg); font: 16px/1.7 system-ui, sans-serif; }
+main { max-width: 760px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 16px; margin: 18px 0 4px; }
+p.sub { color: var(--muted); margin: 0 0 20px; }
+a { color: var(--link); }
+ul { padding-left: 20px; }
+li { margin: 6px 0; }
+nav { margin-bottom: 16px; }
+summary { cursor: pointer; margin: 12px 0 4px; }
+summary h3 { display: inline; margin: 0; }
+[data-toc-new] p { font-weight: 600; margin: 8px 0 0; }
+[data-toc-new] small { color: var(--muted); margin-left: 8px; }
+[data-toc-new] ol { list-style: none; margin: 0 0 16px; padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="../index.html">階層のトップへ</a></nav>
+  <h1>{{title}}</h1>
+  <p class="sub">階層: {{tier}}</p>
+  <!-- このページは今の全体像だけを書き、上書きで直す。日付の新しい段を足していかない (skill explainer-pages の「中身の木」) -->
+
+  <h2>何を確かめる仕事か</h2>
+  <p><!-- 1〜2 文で --></p>
+
+  <h2>今の答え</h2>
+  <ul>
+    <li>分かった事: <!-- 根拠のページへリンクする --></li>
+    <li>分かっていない事: </li>
+    <li>次にやる事: </li>
+  </ul>
+
+  <h2>数の要約</h2>
+  <p><!-- 結論を決める数だけ。全量は結果か検証のページに置く --></p>
+
+  <section data-toc-pages>
+  <h2>枝</h2>
+  <!-- 新しく足した 3 件は、下の空の div に横の目次の部品が出す。中は手で書かない -->
+  <div data-toc-new></div>
+  <!-- 横の目次の前と次のページと新しく足したページは、この section の中のリンクを順に読む。
+  枝ごとに <details> を 1 つ置き、<summary> の中の見出し (h3) を枝の名前にして、中にその枝の全部のページへリンクする。
+  足したページのリンクには data-added="足した日" を付ける。枝の名前は仕事の種類で変えてよい。
+  左の一覧の木は folder とページの <title> から組まれる。例:
+  <details>
+    <summary><h3>前提</h3></summary>
+    <ul><li><a href="./前提/依頼.html" data-added="YYYY-MM-DD">依頼の中身とデータ</a></li></ul>
+  </details>
+  <details>
+    <summary><h3>部品</h3></summary>
+    <ul><li><a href="./部品/<部品>.html" data-added="YYYY-MM-DD">部品の名前 (何をする部品か 1 行)</a></li></ul>
+  </details>
+  <details>
+    <summary><h3>検証</h3></summary>
+    <ul><li><a href="./検証/<日付>-<問い>.html" data-added="YYYY-MM-DD">問い (誰がいつ)</a></li></ul>
+  </details>
+  <details>
+    <summary><h3>会議</h3></summary>
+    <ul><li><a href="./会議/<日付>.html" data-added="YYYY-MM-DD">頼まれた事と答え</a></li></ul>
+  </details>
+  -->
+  </section>
+</main>
+<script src="{{pages_root}}/_common/toc-sidebar.js" defer></script>
+</body>
+</html>

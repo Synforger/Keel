@@ -1,0 +1,338 @@
+# 起動の検査の反応の決まり。 読むのは action_policy.py で、 検査の出力に当たる行がある項目だけを出す。
+# 項目は `@ <行の頭> | <見せる正規表現>` の行で始まり、 次の @ の行までが本文。 本文の {root} はエージェントの folder。
+# 行の頭が一致する検査の行のどれかが正規表現に当たる時だけ、 その本文を出す。 ok の行しか無い項目は出さない。
+# 省ける 3 つ目の欄は、 タブが直す物も結ぶ Deck の行も無い項目の印で、 unresolved.py が続く未解決に数えない。
+# `| operator` は操作者の手を待つ状態、 `| state` は今の機械の状態の写し。
+# 項目は出る場所の節に置く。 `## start` は起動の hook が出す行 (= startup-status.sh の行 (load・operator_deck・remote_sync・pending_approvals・e2e_gate)・器の更新が測った常駐の行・前の締めが
+# 直せずに残した行) への反応で、 ブリーフィングで言う・その session で直す。 `## close` は締めの検査 (= close-checks.sh) の行への反応で、
+# 締めの中で直すか、 持ち主へ Deck の行で渡す。 同じ名前の項目 (`unresolved:` と `others:`) は両方の節に、 その場所の言い方で置く。
+
+## start
+
+@ operator_deck: | ^operator_deck: [1-9] | operator
+  - operator_deck >= 1 -> say it first in the briefing, before anything else: how many Deck rows wait for the
+    operator, and the oldest one's id, the tab that asked and how long it has waited. They wait in the client's
+    "your turn" screen; the asking tab wrote the question there, so do not restate its content
+
+@ operator_deck: | UNKNOWN|not counted|not read
+  - operator_deck UNKNOWN / not counted / not read -> the count is not whole (the client did not answer,
+    or some rows could not be read). Say so in the briefing, and do not report that nothing waits for the operator
+
+@ e2e_gate: | ^e2e_gate: [1-9]
+  - e2e_gate N blocked -> the e2e gate (hooks/test_time_gate.py) stopped a local e2e (playwright) in the last 24 hours. The
+    line names the tabs that typed it (id, tier, and the parent when it is a child); each blocked row of
+    <platform root>/state/platform/e2e-gate.jsonl names the conditions it lacked. Hand each blocked row to the owner of the
+    tab that typed it, in a Deck subtask. When that tab is a child, its parent fixes the task text it gave the child
+    (a child never types an e2e: CI runs them when a release is cut)
+
+@ e2e_gate: | UNKNOWN
+  - e2e_gate UNKNOWN -> the gate's record could not be read, so the count of stopped e2e runs is not whole. Say so in the
+    briefing with the reason on the line, and do not report that nothing was stopped
+
+@ plan_budget( | \(残り (-\d+|0)%\)
+  - plan_budget 残り 0% or below -> that plan has used up its cap. The cap stops only that plan's own units (the
+    agent's improvement work it starts by itself). Work the operator asked for, and the operator's own work, go on:
+    they do not stop at the cap, are not put off, and do not wait for it. Say it at the start of the briefing (after the
+    operator_deck line when there is one): the account, the plan, and by how many % it is over the cap (残り -34%
+    = 34% over, 残り 0% = at the cap). Start no new unit of that plan: take a unit already running to a point where
+    it can be committed, and write its current state and next step in its Deck row. Raising the cap is the operator's
+    decision
+
+@ resident_checks: | failed|UNKNOWN|STALE|partial
+  - resident_checks failed / UNKNOWN / STALE -> the machine-state checks (the platform's update runs resident-checks.sh and
+    leaves its lines in <platform root>/state/startup/<agent>/resident.txt) did not run or are old, so the lines of
+    the guard, the deploys and the platform are missing or stale. Say so in the briefing with the reason on the line and do not
+    report those as clean; hand it to the tab that owns the platform (the manifest) in a Deck subtask
+  - resident_checks partial -> the checks ran but the steps named on the line did not finish in time (their own line says
+    `not finished in <s> s (load <load>)`); the other lines are measured. Say in the briefing that those steps are not
+    measured, and do not report them as clean. A load above the machine's cores is a busy machine, not a broken step: look
+    at the next run before handing anything on. A step named in two runs in a row is slow itself: hand it to the tab
+    that owns the step in a Deck subtask
+
+@ close_residue: | .
+  - close_residue -> the last close of this tier left the lines under this line red (it could not fix them, or handed
+    them on). Read each, and settle it in this session: fix it, or hand it to its owner in a Deck subtask. A line
+    that names a Deck row waits on that row. The close of this session replaces the file, so a line fixed here
+    does not come back
+
+@ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
+  - unresolved <key> N 回 -> the line named by <key> was red at this start and the one before it, and nobody settled
+    it. In the turn of this start, either fix it, or hand it to its owner in a Deck subtask and bind the two with
+    'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to
+    that row). While the row is not done the line becomes 'unresolved: <key> routed <id> (<state>)', which
+    needs nothing more; if the key is still red after the row is done, this line comes back. Do not copy it into the
+    journal as "still there" and pass it on (2026-12-07 [操作者]「未解決は放置しちゃダメ。起動の時。」)
+
+@ unresolved: | UNKNOWN
+  - unresolved UNKNOWN -> the record of earlier starts could not be read or written, so lines that keep coming back
+    were not counted. Say so in the briefing with the reason, and fix the record file it names
+
+@ remote_sync | BEHIND|UNKNOWN
+  - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
+    (UNKNOWN -> say so in the briefing; do not claim the state is current)
+
+@ others: | .
+  - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab
+    may not read it). Do not read them out and do not fix them: the owner's own startup fixes them
+
+@ weekly_audit: | NEW|STALE|NO RUN
+  - weekly_audit NEW / STALE / NO RUN -> say it first in the briefing, with the repos and what was found (NEW = findings
+    the guard has not accepted, shown only to the one tab that reads them out: normal for repos outside every area,
+    the tier holding a .weekly-audit-reader file for the areas that tier reads, every tab of an area no reader reads;
+    the new: lines name them). The
+    operator decides what to remove from history, the agent fixes what it can (files, future commits). Once the
+    operator decides to accept what is listed, run the guard's 'weekly-audit.sh --accept [--as-of <time>] <repo>'
+    from a tab that reads that area; run it only on that decision, never to silence a line
+
+@ weekly_audit: | INCOMPLETE
+  - weekly_audit INCOMPLETE -> the newest audit has not finished (running, or stopped half way); the lines under it
+    are from the last finished run. Say it in the briefing when that log is 1d old or more (= it stopped)
+
+@ weekly_audit: | OLD LOG
+  - weekly_audit OLD LOG -> the guard that wrote the log names no repo's area: deploy the guard as the line says
+
+@ git_guard: | ^git_guard: (?!armed)
+  - git_guard not 'armed' -> the commit-msg identifier scan is off for those repos; clear the local
+    core.hooksPath (the global dispatcher already delegates to .githooks/) before committing there
+
+@ agent_guard: | MISSING
+  - agent_guard MISSING -> this machine's guard-dispatcher checkout predates agent-hooks/ (the agent can read
+    areas and write anywhere until then): in the guard-dispatcher clone run 'git fetch origin &&
+    git checkout -B develop origin/develop && bash scripts/bootstrap-machine.sh' (= its README)
+
+@ agent_guard: | \bOFF\b | operator
+  - agent_guard OFF -> the operator switched the entry guard off on purpose: say so in the briefing and do
+    not reinstall or remove the file (= the operator removes the guard's agent-off to switch it on)
+
+@ model_pin: | PINNED
+  - model_pin PINNED -> a launch path names a model version or a variant suffix; use the bare alias
+    (opus / fable / sonnet / haiku) so every release and every default change is picked up; a settings(...)
+    hit is the per-machine model key the CLI writes back: delete that key
+
+@ claude_code: | BEHIND|UNKNOWN
+  - claude_code BEHIND -> a newer Claude Code is out and the auto-updater is off: on the same day, read the
+    changelog sections newer than the installed version and upgrade both machines by skill claude-code-upgrade
+    (a change that alters how tabs behave goes to the operator first). UNKNOWN -> say why it was not checked
+
+@ effort_pin: | OVERRIDDEN|UNPINNED
+  - effort_pin OVERRIDDEN -> an env var beats the launcher's --effort; remove the named line and say in
+    the briefing that this session runs at the overridden effort until the next launch
+
+@ api_key: | \bSET\b
+  - api_key SET -> an Anthropic key sits where tabs pick it up, so tabs (and claude -p) bill the API instead of the
+    subscription: remove the named line (a tool that needs a key reads it from its own file under secrets/) and
+    say it in the briefing; a session(...) hit lasts until this tab is launched again
+
+@ guard_deploy: | STALE|UNKNOWN
+  - guard_deploy STALE -> this machine runs an older guard than origin/develop (merged fixes are not in
+    effect here yet): run it from this session and say it in the briefing (= a merged guard fix is the agent's to deploy):
+    bash {root}/.tooling/distribute/guard-update.sh   (UNKNOWN -> say the deploy state was not checked)
+
+@ tool_actions( | \bRED\b|UNKNOWN
+  - tool_actions RED develop / RED PR #N -> the Actions of that tool repo failed on its develop (= the commit that
+    was merged last: its own runs, or the checks of the PR that made it) or on an open PR: say it in the briefing
+    and hand it to the tab that owns the tool (UNKNOWN -> say the Actions state was not checked, with the reason)
+
+@ merge_runs( | RED|UNKNOWN
+  - merge_runs RED -> the full test run after the last merge of that repo failed (tool repos are in tool_actions, this is
+    every other repo, such as a customer's): the line gives the commit and the PRs merged since the last green run, and
+    its tier is the one that struck the merge, which is the only tab shown the line. Say it in the briefing and fix it
+    there: the log is <platform root>/state/ci-runs/logs/. A red run is not run again by itself; it ends with the next
+    green run on that repo
+  - merge_runs UNKNOWN -> the latest merge was not tested (the reason is on the line, such as a machine over its load
+    line for hours or a Taskfile with no `ci` task): say it was not checked, and make it testable
+
+@ dep_audit | RED|STALE|UNKNOWN|NO RUN
+  - dep_audit RED -> the weekly `task audit` of that tool repo found vulnerable dependencies (pip-audit, pnpm audit,
+    npm audit), secrets in the git history (gitleaks) or anonymity hits (anon-scan): the line gives the count of each
+    kind. Say it in the briefing and hand it to the tab that owns the tool (the line only reaches that tab); the
+    advisories are in <platform root>/state/dep-audit/<tool>.log. Fix by raising the dependency to a patched version;
+    a gitleaks hit is a false alarm only after reading the match. `not checked:` names a dependency list no scanner
+    reads (a Swift Package.resolved, a package.json with no lock): it is not clean, say it as not looked at
+  - dep_audit STALE / NO RUN / UNKNOWN -> the weekly audit of the tools did not run or could not read a tool: say the
+    audit was not checked, with the reason on the line. The startup starts the run by itself when a result is missing or
+    older than 7 days (`NO RUN (first run started <time>)` = it is running now: say so and read the rows at the next
+    startup). If the line stays, run it by hand with `python3 {root}/.tooling/startup/dep_audit_run.py [<tool>]`
+    (about 20 seconds a tool), and read the tool's log in state/dep-audit/ when it ends UNKNOWN
+
+@ unchecked_repos: | ^unchecked_repos: (?!none)
+  - unchecked_repos N -> repos the guard's matching does not reach (repos that no longer exist are not counted): say
+    it in the briefing with the repos shown (only the areas this tab reads). The tab that reads an area fixes its
+    repos (guard.scope, or moving the repo). The '-' and '_exempt' rows are normal's: normal fixes them; another tab
+    that sees the line come back as unresolved binds it to normal's Deck row for them (adding one when there is none)
+    with 'unresolved.py route unchecked_repos <Deck row id>'. Repos of areas this tab does not read are counted only:
+    this tab binds the line to the Deck row of the tab that reads them, or to normal's when it cannot tell which
+
+@ peer( | DOWN|WAITING|UNKNOWN
+  - peer(<name>) DOWN / WAITING -> the other machine has not answered the client's patrol (DOWN: 30 minutes or
+    more): say it in the briefing with how long and how many messages wait; the operator wakes that machine
+    (UNKNOWN -> the client's patrol has not written for 15 minutes: hand it to the client tab)
+
+@ pending_approval: | ^pending_approval: (?!none)
+  - pending_approval -> the guard checks this tier's own repo for names, so the closing commit will stop: run
+    'git config guard.scope corpus' in that tier's folder; if the guard asks for the operator's yes, ask in the briefing
+
+@ clone_deploy( | BEHIND|UNKNOWN
+  - clone_deploy BEHIND -> this machine still runs what that clone held before the newer commits: say it in
+    the briefing and follow that repo's own deploy steps (the derived agent keeps them, e.g. in a skill)
+    (UNKNOWN -> say the deploy state of that repo was not checked)
+
+@ platform_check: | problem|UNKNOWN
+  - platform_check N problem(s) -> part of this machine's platform is missing or down (e.g. a config dir that
+    does not trust the moved checkout, a resident service not loaded / not running / restarting): say it in
+    the briefing with every problem: line, read the error log a line names, and fix it in this session or
+    hand it to the tab that owns that part (UNKNOWN -> say the platform was not checked, with the reason)
+
+@ template_lag | BEHIND|UNKNOWN
+  - template_lag(<repo>) BEHIND -> that repo holds an older copy of the repo template's files than develop of this
+    machine's template clone. A notice, not a failure of this start: say it in the briefing; the tier that owns the
+    repo takes the template in on a branch ('task template:sync' there) and opens the PR (UNKNOWN -> say the lag
+    was not checked, with the reason)
+
+@ claude_settings: | drifted|missing
+  - claude_settings drifted -> a config dir diverged from templates/claude-settings.json; fold the
+    wanted change into the truth, then run .tooling/distribute/sync-claude-settings.sh --apply
+
+@ tab_health: | WARN|UNKNOWN
+  - tab_health WARN -> the machine's tab base is split (a second tmux server took the socket) or holds sessions no tab
+    owns. normal cleans it in this session: name what each leftover runs, and ask the operator before any kill
+    (UNKNOWN -> say so in the briefing)
+
+@ ticket_stays: | ^ticket_stays: (\d+|UNKNOWN)
+  - ticket_stays N open -> N counts only the tickets that are not closed; closed tickets are records and need nothing
+    (the line shows them as 'M closed kept as records'; 'none open' needs no action). The move of tickets left these outside every boundary it could judge. Read
+    'tabs ticket stays --json' and, per code, do what the client's docs/reference/tickets.md table says; put every ticket
+    that needs the operator's choice into one 'tabs deck ask' under the owner's ticket-move task, with a recommendation per code
+    (UNKNOWN -> say the reason; the line is not measured)
+
+@ same_login: | WARN|UNKNOWN
+  - same_login WARN / UNKNOWN -> two account columns are logged in to one login (UNKNOWN: the client's answer could
+    not be read, so say so and do not report the accounts as separate), so the operator's login for one of the columns
+    is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks
+    with 'tabs deck ask'
+
+@ load: | ^load: WARN (stop|narrow) | state
+  - load WARN stop / narrow -> the machine is over its load line now. Say it in the briefing with the top bundles the
+    line names. The Bash hook stops new tests and builds while it lasts (narrow lets one through when no tab runs a
+    heavy bundle), so start reading and writing work first, not a test or a build. A tab named among the top bundles
+    decides now, in this session, whether to stop its bundle, lower its parallel or write why it goes on
+
+@ load: | long>
+  - load long>Nm -> a heavy bundle of a tab has run longer than the line's age. The tab named on the line (and its
+    parent when it is a child) decides now: stop it, lower its parallel, or write in its memo or Deck row why it goes on.
+    A bundle whose tab no longer exists is the machine's AP tab's to settle; kill it only when nothing it holds is lost
+
+@ load: | ^load: UNKNOWN \(the load watch
+  - load UNKNOWN (the load watch wrote no fresh state) -> the client's load watch has not written the machine's state
+    within its stale minutes (it stalled, or it is not running). The values on the line are measured now. While it
+    lasts the Bash hook does not stop on the watch's state: with an old state file it stops a test or a build only
+    when the machine's own one-minute load is over the line, and with no state file it stops nothing. Say so in the
+    briefing, read the values yourself before a test or a build, and tell the client's tab
+    when it does not come back
+
+@ load: | ^load: UNKNOWN \((?!the load watch)
+  - load UNKNOWN (an older client / could not be read) -> the client's answer had no machine_load part. Say so in the
+    briefing, and do not report that the machine is under the load line
+
+## close
+
+@ leftovers: | ^leftovers: repo \d+ 本・(?!なし)
+  - leftovers -> repos this tab's work left open (branches, worktrees, dirty trees). 'python3 {root}/.tooling/work/plan_run.py
+    leftovers --no-pr' lists each one. Settle yours before ending: finish or delete a branch that landed, remove its
+    worktree, commit or discard what you made dirty; one that belongs to another tab goes to that tab in a Deck
+    subtask. What stays red is shown to the next start of this tier
+  - a branch or worktree kept on purpose is not left red: write it in '[[leftovers.keep]]' of .tooling/work/plan-run.toml
+    with the reason and the condition that ends it (plan-run.toml.example shows the fields)
+
+@ deck_to_settle: | ^deck_to_settle: [1-9]
+  - deck_to_settle >= 1 -> settle each named Deck row in this close, before the journal, and say in the closing report
+    which: finish it ('tabs deck done <id> --evidence <proof>'), cancel it with one line saying why it no longer
+    stands ('tabs deck cancel <id> --reason <text>'), or move its date with the reason ('tabs deck set <id> --due
+    YYYY-MM-DD'); a row that waits on the operator is put to them again with 'tabs deck ask'. The line comes back at
+    every close until each one is settled
+
+@ deck_to_settle: | UNKNOWN
+  - deck_to_settle UNKNOWN -> this tab's Deck rows could not be read. Say so in the closing report, and do not report
+    that none of them is overdue
+
+@ unresolved: | ^unresolved: .+ \d+ 回の締めで続く
+  - unresolved <key> N 回 -> the line named by <key> was red at this close and the one before it, and nobody settled
+    it. In this close, either fix it, or hand it to its owner in a Deck subtask and bind the two with
+    'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to
+    that row). While the row is not done the line becomes 'unresolved: <key> routed <id> (<state>)', which
+    needs nothing more; if the key is still red after the row is done, this line comes back. Do not copy it into the
+    journal as "still there" and pass it on (2026-12-07 [操作者]「未解決は放置しちゃダメ。起動の時。」)
+
+@ unresolved: | UNKNOWN
+  - unresolved UNKNOWN -> the record of earlier closes could not be read or written, so lines that keep coming back
+    were not counted. Say so in the closing report with the reason, and fix the record file it names
+
+@ tier_check: | failed
+  - tier_check <tier>/<script> failed -> a startup check this tier keeps in <tier>/.tooling/startup/local.d/ ended with
+    an error (the last line of its error output is in the brackets). Fix its cause in this close, or the script
+    when the script itself is wrong; when the cause is another tab's, hand it over in a Deck subtask
+
+@ others: | .
+  - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab
+    may not read it). Do not read them out and do not fix them: the owner's own startup fixes them
+
+@ duplicates: | dup_pairs=[1-9]|failed
+  - duplicates dup_pairs >= 1 -> two rule files carry the same passage: where one of them is this tab's tier's, keep
+    it in one place and point to it from the other in this close ('python3 {root}/.tooling/startup/detect-duplicates.py'
+    writes every pair with the shared text; a deliberate pair goes in duplicates-allowlist.txt)
+
+@ docs-check: | FAIL: [1-9]|failed
+  - docs-check FAIL >= 1 -> must fix within this close (= only this tab's tier: the 'fail:' lines under it;
+    FAIL in other tiers is counted under others:)
+
+@ static_capacity: | tier\(s\) over limit|failed
+  - static_capacity over limit -> DELETE rules outright, in one shot, then return to the task.
+    Moving text to a skill or rewording it shorter does not count. Never make the user wait on this.
+
+@ company_terms: | ^company_terms: (?!0\b|\(skipped)
+  - company_terms LEAK >= 1 -> forbidden vocabulary reached the state tree; scrub/delete within this close
+
+@ startup_size: | WARN|UNKNOWN
+  - startup_size WARN -> a conversation of this tier starts with more of the context window already used than
+    the target (10% of the window): say it in the closing report with the line's numbers, and cut what this tier's startup reads (its _README,
+    rules, vision, journal and extra reads; the files every tier reads belong to normal)
+    (UNKNOWN -> say the share was not checked, with the reason)
+
+@ children: | 詰まり [1-9]
+  - children 完了 / 詰まり >= 1 -> a child tab this tab opened has reported: read its report, take the result in
+    (merge / remove its worktree), then 'tabs close <id>', and say it in the closing report. 作業中 children keep
+    running on their own (= 'tabs children' lists them); the steps are skill sub-agent § 子のタブ
+
+@ children: | 完了 [1-9].*詰まり 0 | state
+  - children 完了 / 詰まり >= 1 (完了 only) -> read its report, take the result in, then 'tabs close <id>'. A child
+    still open an hour after it reported turns the close red as a children_done: line
+
+@ children_done: | ^children_done: \S+ reported done
+  - children_done -> the named child reported done over an hour ago and is still open: take in what it did, then
+    'tabs close <id>' before this close ends (a child kept for the next piece of work is handed that work now)
+
+@ pages_orphans: | ^pages_orphans: (?!0(\s|$))
+  - pages_orphans >= 1 -> folders under this tier's pages/ belong to no live tab (中身あり = it holds pages or
+    data, 雛形だけ = only the client's top page and memo), belong to a live tab that now works in another tier
+    (別の階層のタブ: move its pages to that tab's folder in its tier), or the tier's top pages/index.html does
+    not reach a tab of this tier that holds pages or links to nothing (階層のトップから辿れない / 無いリンク先):
+    say it in the briefing and settle every one in this session by the rules of pages/_README.md and skill
+    explainer-pages (UNKNOWN -> say the check did not run). A page with no title (題の無いページ) gets a <title>
+    naming what it explains; pages that share a title (同じ題のページ) are renamed so each title tells them apart;
+    a page nothing links to (辿れないページ) is linked from its tab's top page or memo, or moved to _archive if it is
+    done. Rename or move only pages of this tier's own tabs, and fix every link to them. Leave 別の機械のタブか不明 alone: it is outside the count,
+    tracked, and never seen on this machine, so it may be a live tab of another machine
+
+@ page_list: | ^page_list: FAILED
+  - page_list FAILED -> the contents sidebar of this tier's pages shows an old tree or none. In {root} run
+    `python3 -I .claude/skills/explainer-pages/scripts/install_toc.py --tier-only <the tier's folder>`, read the
+    error and fix its cause
+
+@ plans_stale: | ^plans_stale: [1-9]
+  - plans_stale >= 1 -> look at each named plan of this tier's plans/ in this session: move a finished one to
+    _archive/ and bring a living one up to date, by the rules rules/base.md holds for plans
+
+@ compacted_first: | WARN|UNKNOWN
+  - compacted_first WARN -> an automatic compaction ran before the rollover line: Claude Code's compaction default or
+    the distributed autoCompactWindow drifted. normal checks the template's autoCompactWindow against the Claude Code
+    version (UNKNOWN -> say so in the briefing; do not report that no compaction ran first)

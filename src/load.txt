@@ -1,0 +1,14 @@
+# 起動の読み込みの道具 (= .tooling/startup/tier_load.py) が、 根から起動の段まで、 どの段でも読む file の名前。
+# 1 行に 1 つ、 段の folder からの path。 `#` の行は説明。 根に無い file は黙って飛ばし、 段に無い file は読めなかったと出す。
+# 段だけで足す物は、 その段の `load.txt` に書く。 書けるのは file の名前の行と、
+# `repo <path>` の行 (= その repo の最後の commit を出す。 相対の path は段の folder から)。
+# 操作者を紹介する file は `profile <path>` の行で書く (= path は根の folder から)。 何本でも書けて、 書いた順に読み、 起動の容量に数える。
+# 行が 1 本も無ければ `profile/profile.md` を読み、 それも無ければ飛ばす。 行に書いた file が無い時は読めなかったと出す。
+# この行を書けるのは根の `load.txt` だけ。
+# 型が配る全エージェント共通の file は `shared <path>` の行で書く (= path は根の folder から)。 どの段の file より先に 1 回だけ読み、
+# 起動の容量に数える。 file が無い時は、 `.synced-paths.txt` の `!<path>  # <理由>` で外してあれば飛ばし、 外していなければ
+# 読めなかったと出す。 この行を書けるのも根の `load.txt` だけ。
+_README.md
+vision.md
+shared rules/base.md
+rules/always.md

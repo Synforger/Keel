@@ -1,0 +1,49 @@
+# 計画を回す道具 (work/plan_run.py) の設定の見本。 写して plan-run.toml にし、 値はこのエージェントの操作者が決める。
+# plan-run.toml が無い間は、 起動の検査の plan_budget と leftovers の行は出ない。 台帳が無い間の plan_budget は「台帳が無い」の 1 行。
+
+# 7 日の窓の割り振り (計画ごとの起点・上限・数える agent と、 固定費・日常・予備) は、 この file の隣の
+# ledgers/<口座>.toml に口座ごとに書く (見本は ledger.toml.example)。 置き場を変える時だけ下の行を書く
+# ledgers = "ledgers"
+
+# 口座ごとの会話の記録の根 (口座は根で決まる。 どちらの根にも同じ名前の agent の folder が在りうるので、 folder の名前では分けない)
+[account_roots]
+personal = "~/.claude"
+work = "~/.claude-work"
+
+# 2 台の機械で使う口座の一覧と、 別の機械の名前。公式の % は 2 台の合計なので、ここの口座は直近 24 時間の「2 台の $ の和 ÷ %」を物差しにする。
+# peer は client の設定で別の機械に付けた名前で、 その機械の $ は `tabs usage-cost --peer <名前>` で聞く。
+# 2 台が同じ file を読む時は、 peer を書かない (= 書くと、 その名前の機械の側でも自分自身を聞く)。 書かなければ、
+# client の設定 (config/claude-pwa-client/config.json) の agent_message_peers の鍵が 1 つの時に、 その鍵を相手にする。
+# 鍵が 0 個か 2 個以上、 設定が読めない、 $ が聞けない時は、 この機械の $ だけで割り、 理由を添えて % の見当を上限 (≤) で出す。
+# 鍵が 2 個以上の機械は、 peer に相手を書く
+# [yardstick]
+# shared_accounts = ["personal", "work"]
+# peer = "home"
+
+# 進みの木 (status) が読む計画の file (agent の folder からの path) と、 単位の表・波の表の見出しの頭
+[status]
+plan = "plans/<計画の file>.md"
+units_heading = "単位の表"
+waves_heading = "波"
+
+# 片付けの棚卸しで見る repo の親 folder と、 open の PR を読む命令 (空にすれば PR は見ない)
+# owners は repo の path → 持ち主の段 (書き方は起動の検査の持ち主の表と同じ: `normal` / `tiers/<A>` / `tiers/<A>/tiers/<B>`)。
+# 棚卸しは今の段 (環境変数 AGENT_TIER。無ければ normal) が持つ repo だけを並べる。表に無い repo は normal の物。
+# owners を書かない設定は、 全部の repo を並べる
+[leftovers]
+roots = ["~/agent-platform/tools", "~/agent-platform/agents"]
+gh = ["gh"]
+# owners = { "~/agent-platform/tools/guard-dispatcher" = "tiers/AP/tiers/番人" }
+
+# 意図して残す branch と worktree は 1 件ずつ宣言する。 宣言した物は数えず、 数えの行に「意図して残す N 件」とだけ出る。
+# 宣言した物がもう無ければ「宣言だけ」で 1 件に数えるので、 済んだら宣言も消す。 欄が欠けた宣言は「宣言の誤り」として
+# repo の持ち主の段 (owners) で数える (repo の欄が無い物は normal)。
+# repo (roots の下の repo の path)・kind (branch か worktree)・name (出力の name。 worktree は folder の名)・reason・
+# until (済む条件) は必須。 片方の機械にだけ在る物は pc に startup/pc-labels.txt の label を書くと、 その機械でだけ効く
+# [[leftovers.keep]]
+# repo = "~/agent-platform/tools/<repo の名前>"
+# kind = "branch"
+# name = "feature/<branch の名前>"
+# reason = "<残す理由>"
+# until = "<済む条件>"
+# pc = "home"

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# A derived agent's commit hook: the agent's own steps (.githooks/pre-commit.repo, if it has one), then the steps every
+# agent shares: conflict markers, the static and declared capacity, the tooling tests a change to .tooling selects,
+# and the duplicate-rule warning. The whole hook is meant to take about a minute (GATE_BUDGET_SECONDS in
+# .tooling/commit/run_gate_tests.py): a test that has not finished by then is deferred, not failed. Distributed: change it
+# in the template repository, and put what only this agent needs in .githooks/pre-commit.repo (which the template never
+# touches).
+# It stays one shell file with branches because git runs a hook by this name (skill `code-writing` § 7).
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+GATE_STARTED="$(date +%s)"
+
+# -----------------------------------------------------------------------------
+# 1. The agent's own steps. Absent means nothing to run; a failing step stops the commit here.
+# -----------------------------------------------------------------------------
+if [ -f "$ROOT/.githooks/pre-commit.repo" ]; then
+    bash "$ROOT/.githooks/pre-commit.repo"
+fi
+
+# -----------------------------------------------------------------------------
+# 2. Conflict markers: a rebase that ends with 0 can still leave them, so refuse them when they are written.
+# -----------------------------------------------------------------------------
+bash "$ROOT/.tooling/commit/check-conflict-markers.sh" --staged
+
+# -----------------------------------------------------------------------------
+# 3. Static capacity: a check that runs only at startup would let a commit over the cap through.
+# -----------------------------------------------------------------------------
+"$ROOT/.tooling/startup/check-static-capacity.sh" --commit
+
+# -----------------------------------------------------------------------------
+# 4. Declared capacity of each file (docs-check step 2). Only a file this commit stages stops it. A file over its
+#    capacity that the commit leaves out (untracked, or another tab's unfinished edit) only warns: the tab writing it
+#    fixes it, and stopping would block every other tab's commit.
+# -----------------------------------------------------------------------------
+excludes=()
+[ -f "$ROOT/.tooling/docs-check/local-excludes.txt" ] && excludes=(--local-excludes .tooling/docs-check/local-excludes.txt)
+scan="$(cd "$ROOT" && python3 .tooling/docs-check/docs-scan.py ${excludes[@]+"${excludes[@]}"})"
+cap_fail=""
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if ! git -C "$ROOT" diff --cached --quiet --no-renames -- "${line%%: *}"; then
+        cap_fail+="  ${line}"$'\n'
+    else
+        echo "WARN ${line} (not in this commit; the tab writing it fixes it)" >&2
+    fi
+done < <(awk -F'\t' '$1 == 2 && $2 == "fail" {print $3}' <<< "$scan")
+if [ -n "$cap_fail" ]; then
+    echo "declared capacity exceeded:" >&2
+    echo "$cap_fail" >&2
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# 4b. The docs-check reds of the md this commit names (frontmatter, rule statements, vision shape, ...), so the tab that
+#     wrote them meets them now, not in the sync of whoever takes this agent up. Only a commit that stages an md runs
+#     it, and it reuses the scan of step 4.
+# -----------------------------------------------------------------------------
+if [ -n "$(git -C "$ROOT" diff --cached --name-only --no-renames --diff-filter=ACMR -- '*.md')" ]; then
+    (cd "$ROOT" && python3 .tooling/commit/check_staged_docs.py <<< "$scan") || exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# 5. A commit that touches .tooling runs the tests select_tests.py picks from the contract table, side by side and within
+#    the gate's minute, unless every staged .tooling file is the template version the last sync copied (its CI passed
+#    that). The selector reads the hook's index, so it is called with the git variables still set.
+# -----------------------------------------------------------------------------
+if ! git -C "$ROOT" diff --cached --quiet --no-renames -- .tooling; then
+    python3 "$ROOT/.tooling/commit/run_gate_tests.py" --root "$ROOT" --gate-started "$GATE_STARTED"
+fi
+
+# -----------------------------------------------------------------------------
+# 6. Duplicate section or rule text: a warning only, the commit goes on.
+# -----------------------------------------------------------------------------
+exec "$ROOT/.tooling/commit/precommit-conflict-check.sh"

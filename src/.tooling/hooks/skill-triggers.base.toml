@@ -1,0 +1,148 @@
+# どの操作の時に、 どの skill を読ませるか (= 型が配る skill の行。 skill_gate.py が読む型の表)。
+#
+# 型が全エージェントへ配る file で、 派生は書き換えない。 派生だけの skill と、 型の行へ足す条件は、
+# 派生の skill-triggers.toml に書く (= 同じ name の行は条件が足され、 off = true で型の行を外す)。
+# 派生に SKILL.md の無い skill の行は黙る。
+#
+# 1 つの [[skill]] が 1 本の skill。 [[skill.when]] のどれかが当たり、 その session の会話の記録に
+# その skill を読んだ跡が無い時だけ、 1 回止めて (= 発話・起動は 1 行の注意で) 読ませる。
+# 条件の書き方は skill_triggers.py の先頭。 {root} はその agent の folder。
+
+[[skill]]
+name = "code-writing"
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit", "NotebookEdit"]
+# repo に残る場所の code の file の時だけ (= _scratch/ と一時の置き場の中には当てない)
+code = true
+[[skill.when]]
+tools = ["Bash"]
+# code の置き場を作る命令の時だけ (= 一時の置き場の中の mkdir と、 md・txt・json を書くだけの命令には当てない。 見分けは skill_triggers.py の先頭の code_place)
+code_place = true
+
+[[skill]]
+name = "sub-agent"
+# 体は子のタブだけ (= サブエージェントと Workflow は subagent_gate が止める)
+[[skill.when]]
+tools = ["Bash"]
+command = '\btabs\s+new\b'
+# 言語 model を program から呼ぶ命令 (= § API とサブスクの使い分け)
+[[skill.when]]
+tools = ["Bash"]
+command = '\bclaude\s+(-p|--print)\b|\btabs\s+ask\b|anthropic[-_]api[-_]key|ANTHROPIC_API_KEY|api\.anthropic\.com'
+
+[[skill]]
+name = "child-tab"
+# 子のタブ (= AGENT_CHILD=1) の起動と締めは、 CLAUDE.md の手順の代わりに子の側の決まりで行う
+[[skill.when]]
+event = "SessionStart"
+env = ["AGENT_CHILD=1"]
+[[skill.when]]
+event = "UserPromptSubmit"
+env = ["AGENT_CHILD=1"]
+prompt = '<session-rollover phase="close">'
+
+[[skill]]
+name = "pwa-client:tabs-children"
+# 子の側の手順の本体は client の plugin が持つ (= client の無い器では黙る)
+file = "{platform}/tools/claude-pwa-client/skills/tabs-children/SKILL.md"
+[[skill.when]]
+event = "SessionStart"
+env = ["AGENT_CHILD=1"]
+
+[[skill]]
+name = "pwa-client:tabs-deck"
+# tabs deck の手順は client の plugin が持つ (= client の無い器では黙る)
+file = "{platform}/tools/claude-pwa-client/skills/tabs-deck/SKILL.md"
+[[skill.when]]
+tools = ["Bash"]
+# tabs deck の全部の口 (mine・ask・add・done など)。 一覧を見るだけの tabs list では読ませない
+command = '\btabs\s+deck\b'
+
+[[skill]]
+name = "explainer-pages"
+# ページを書く時だけ
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/.*(\.html$|/pages/)'
+
+[[skill]]
+name = "explainer-shape"
+# 説明のページ (.html) を書く時だけ (= タブのメモを書くだけなら読まない)
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/.*\.html$'
+
+[[skill]]
+name = "human-readable-output"
+# 操作者に見せるページと文書を書く時 (= explainer-pages と同じ操作。 根拠の数字はこの skill だけが持つ)
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/.*(\.html$|/pages/)'
+
+[[skill]]
+name = "automation-machinery"
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/\.tooling/'
+
+[[skill]]
+name = "rule-registry"
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/(.*/)?rules/'
+
+[[skill]]
+name = "implementation-plan"
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/(.*/)?plans/'
+
+[[skill]]
+name = "base-sync"
+[[skill.when]]
+tools = ["Bash"]
+command = '(sync-from-base|promote-to-base)\.sh|\bplatform\s+(build|cutover|rollback)\b'
+
+[[skill]]
+name = "public-repo"
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '/agent-platform/tools/[^/]+(\.worktrees/[^/]+)?/(README[^/]*\.md$|docs/)'
+[[skill.when]]
+tools = ["Bash"]
+command = '\bgh\s+pr\s+create\b'
+cwd = '/agent-platform/tools/'
+
+[[skill]]
+name = "session-end"
+[[skill.when]]
+event = "UserPromptSubmit"
+# 操作者が打っていない発話 (別のタブの連絡・client の知らせ・体の完了の知らせ) の本文の言葉では当てない
+# 「終わりまで」「終わりに」の類の言い回しでは当てない
+prompt = '<session-rollover phase="close">|^(?!Message from |Sent by the client|Tab opened by the client|<task-notification>)[\s\S]*(終わり(?![まにのをへ])|締めよう|今日はここまで|寝る)'
+
+[[skill]]
+name = "external-implementation"
+[[skill.when]]
+tools = ["Bash"]
+command = '\bgit\s+clone\b|\buv\s+add\b|\bpnpm\s+add\b|\bpip\s+install\b'
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '/third_party/'
+
+[[skill]]
+name = "review-rules"
+# 設計書・計画・調べの file を書く時と、 決めを操作者に出す時 (= 表は書く前の PreToolUse にだけ当てられるので、 「書いた後」ではなく書く前に読ませる)
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '{root}/(.*/)?(plans|research)/.*\.md$'
+[[skill.when]]
+tools = ["Bash"]
+command = '\btabs\s+deck\s+ask\b|\btabs\s+deck\s+set\b.*--conclusion\b'
+
+[[skill]]
+name = "browser-use"
+# 絵の file を Read した時 (= 直後に届く縮小の注記を操作者の発話と読まないため。 Chrome の道具の条件は派生の表が足す)
+[[skill.when]]
+tools = ["Read"]
+path = '\.(png|jpe?g|gif|webp)$'

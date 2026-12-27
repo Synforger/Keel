@@ -1,0 +1,72 @@
+# agent-template Taskfile
+# https://taskfile.dev
+#
+# 派生エージェント立ち上げ + base 整合性検査の task 集
+#
+# This file is the repository's own. The repo template's common tasks (ci, docs, versions, audit, release,
+# GitHub settings, template sync) come from .tooling/Taskfile.yml, included below. `ci:repo` is this
+# repository's part of `task ci`.
+version: '3'
+
+includes:
+  template:
+    taskfile: ./.tooling/Taskfile.yml
+    flatten: true
+
+vars:
+  # Seconds one test script may take: a guard against a script that hangs, not a measure of speed. The slowest script
+  # takes about 28 seconds on a CI runner (.tooling/repo/test-seconds.txt), and the scripts run side by side, 4 at a time
+  # on a 4-CPU runner, where one of 27 seconds ran past 45; about three times the slowest leaves room for that.
+  TEST_LIMIT_SECONDS: 90
+
+tasks:
+  default:
+    desc: 利用可能タスク一覧
+    cmds:
+      - task --list
+
+  init:
+    desc: 派生エージェント repo を新規立ち上げ (= AGENT_DIR=<path> 必須)
+    cmds:
+      - bash .tooling/init-new-agent.sh "${AGENT_DIR:?set AGENT_DIR=/path/to/new-agent}"
+
+  ci:repo:
+    desc: This repository's gates (run by `task ci`) — distributed paths, conflict markers and every test script
+    cmds:
+      - task: synced-paths
+      - task: shipped-text
+      - bash src/.tooling/commit/check-conflict-markers.sh --tree
+      - python3 .tooling/runners/run_scripts.py --limit {{.TEST_LIMIT_SECONDS}} .tooling/local-ci/test-*.sh src/.tooling/tests/test-*.sh
+
+  test:
+    desc: Run the tests shipped with the tooling (src/.tooling/tests/), each under a time limit, naming the slowest 10
+    cmds:
+      - python3 .tooling/runners/run_scripts.py --limit {{.TEST_LIMIT_SECONDS}} src/.tooling/tests/test-*.sh
+
+  lint:
+    desc: template リポ自体の lint (= docs + anon)
+    cmds:
+      - bash "$HOME/.git-hooks/scanners/anon-scan.sh"
+      - bash .tooling/local-ci/docs-check.sh
+      - bash .tooling/local-ci/shipped-text-check.sh
+
+  anon:
+    desc: 禁止語彙 scan (= pre-commit と同じ)
+    cmds:
+      - bash "$HOME/.git-hooks/scanners/anon-scan.sh"
+
+  synced-paths:
+    desc: Verify .synced-paths.txt matches the shipped payload (dead entries / undeclared files)
+    cmds:
+      - bash .tooling/local-ci/synced-paths-check.sh
+
+  shipped-text:
+    desc: Run the derived docs-check's rule-text checks (the (= …) asides and the negative statements) over src/
+    cmds:
+      - bash .tooling/local-ci/shipped-text-check.sh
+
+  install-hooks:
+    desc: git hooks install (= .githooks/pre-commit)
+    cmds:
+      - git config core.hooksPath .githooks
+      - echo "git hooks installed (= .githooks/pre-commit)"

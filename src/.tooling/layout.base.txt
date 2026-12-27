@@ -1,0 +1,60 @@
+# 型が配る物の置き場の宣言 (= どの folder の直下に何を置いてよいか、 の真値のうち、 型が配る分)
+#
+# 型が配り、 派生は書かない (= `.synced-paths.txt` に載っていて、 取り込みのたびに上書きされる)。
+# 派生だけの物の置き場は、 派生の `.tooling/layout.txt` に書く (= 同じ folder の行を、 そちらに足してよい)。
+# 検査は 2 枚を足して読み、 同じ folder の同じ名前が両方に在れば赤にする。
+# 型の名前を派生で持たない時は、 派生の file に `!<folder> : <名前>  # <理由>` と書く。
+#
+# 検査 = .tooling/docs-check/check-declarations.py (= 宣言に無い物は赤、 当たる実物の無い宣言も赤)
+# 書式 = <folder> : <直下に置いてよい名前> ...
+#   名前は 1 段ぶんの fnmatch。 `x/` = その名前の folder (= 自分の行が要る)。
+#   `x/**` = その名前の folder と、 その下の全部 (= 中は宣言しない)
+#   `?x`   = 機械によっては無い物 (= git が運ばない、 または派生が持たない。 無くても消し忘れに数えない)
+
+# --- 根 ---
+. : CLAUDE.md vision.md load.txt .gitignore .synced-paths.txt ?LICENSE .claude/ .githooks/ .tooling/ journal/ ?orgs/** pages/ plans/ profile/ research/ rules/ templates/ tiers/ work/ ?log.md
+work : _README.md ?*/**
+templates : ?claude-parent.json
+pages : _README.md ?index.html _template-tab/** _common/** ?*/**
+
+# --- 常時読み込みと、 場面で読む手順 ---
+profile : _README.md _template.md profile.md
+rules : _README.md ?base.md always.md registry.jsonl ?_archive/**
+.claude : skills/ ?worktrees/** ?.cc-writes/**
+.claude/skills : _README.md _template.md ?_archive/** */
+.claude/skills/* : SKILL.md
+.claude/skills/browser-use : ?scripts/**
+.claude/skills/explainer-pages : ?scripts/** ?samples.md
+.claude/skills/sub-agent : handing-and-receiving.md
+.claude/skills/session-end : move-to-work.md
+
+# --- 記録・計画・調査 ---
+journal : _README.md ?_archive/** [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+journal/* : session-[0-9][0-9].md session-[0-9][0-9]-rule-hits.jsonl session-[0-9][0-9]-auto-index.jsonl session-[0-9][0-9]-operator-words.jsonl session-[0-9][0-9]-operator-routes.txt session-[0-9][0-9]-friction.jsonl
+plans : _README.md _template.md ?_archive/** *.md
+research : _README.md _template.md ?_archive/** *.md */**
+
+# --- 階層の入れ子 (= どの段も同じ形で、 下の段は tiers/ に何段でも続く。 説明の真値は tiers/_README.md § 標準構造) ---
+# folder の側の `**` は 1 段以上のどんな段にも当たる (= `tiers/**/rules` は、 どの深さの段にも当たる)
+tiers : _README.md ?_archive/** _template-tier/** */
+tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/** ?names.txt ?log.md ?work/**
+tiers/**/tiers : ?_README.md ?_archive/** */
+tiers/**/tiers/* : _README.md vision.md ?load.txt ?.gitignore ?.claude/ rules/ plans/** research/** journal/** ?tiers/ ?pages/** ?_scratch/** ?.tooling/** ?names.txt ?log.md ?work/**
+tiers/**/.claude : skills/
+tiers/**/.claude/skills : ?_archive/** */
+tiers/**/.claude/skills/* : SKILL.md
+tiers/**/rules : always.md ?registry.jsonl ?hits-since.json ?_archive/**
+
+# --- 道具 ---
+.githooks : pre-commit ?pre-commit.repo
+.tooling : _README.md claude-launch.sh layout.base.txt contracts.base.txt ?layout.txt ?contracts.txt ?_archive/** _output/** commit/ distribute/ docs-check/ hooks/ lib/ rules/ session-end/ startup/ tests/ work/
+.tooling/commit : *.sh *.py
+.tooling/distribute : *.sh
+.tooling/docs-check : *.sh *.py ?local-excludes.txt
+.tooling/hooks : *.sh *.py skill-triggers.toml ?skill-triggers.base.toml long-run.toml
+.tooling/lib : *.py guard-place.sh
+.tooling/rules : *.py
+.tooling/session-end : *.sh *.py complaint-words.txt ?opinion-box.example.txt ?opinion-box.txt
+.tooling/startup : *.sh *.py ?local.d/** action-policy.txt ?pc-labels.txt ?pc-labels.example.txt ?deployed-clones.txt ?deployed-clones.example.txt ?row-owners.txt ?row-owners.example.txt duplicates-allowlist.txt
+.tooling/tests : test-*.sh ?helpers/**
+.tooling/work : *.sh *.py plan-run.toml.example ledger.toml.example model-prices.toml ?plan-run.toml ?ledgers/**

@@ -1,0 +1,28 @@
+# The promises of this repository's own tools, those that run the template and are not shipped to an agent.
+# The shipped tools have their own table, src/.tooling/contracts.base.txt.
+# Checked by `task lint:test-contracts`; the area is declared in .tooling/repo/test-areas.txt.
+#
+#   <guarded thing> | <test file, or "- <why no test can try it>"> | <promise, one sentence>
+
+# --- a new agent ---
+.tooling/distribute/agent-pre-commit | .tooling/local-ci/test-branch-guard.sh | The commit hook a new agent gets refuses a commit on main or develop, and reads the name of a detached HEAD without running it as a command
+
+# --- between the base and an agent ---
+.tooling/distribute/sync-from-base.sh | .tooling/local-ci/test-sync-from-base.sh | Every path the base lists reaches the agent unless the agent keeps it out with a reason, and nothing is written when a reason is missing or a file the agent changed would be lost
+.tooling/distribute/promote-to-base.sh | .tooling/local-ci/test-promote-to-base.sh | Only a path the base lists and the agent does not keep out is written back to the base, on a branch of its own
+
+# --- the audit a tool repo runs ---
+.tooling/local-ci/audit.sh | .tooling/local-ci/test-audit.sh | `task audit` scans every dependency list git tracks at any depth (uv, pnpm, npm), says a list no scanner reads (a Swift `Package.resolved`, a `package.json` with no lock) as "not checked" and never as clean, and with `AUDIT_REPORT_DIR` leaves each section's output and status for the startup check to count
+.tooling/local-ci/audit_targets.py | .tooling/local-ci/test-audit.sh | The dependency lists to scan come from `git ls-files` only: a file git ignores is never walked, and a folder that is not a repository has none
+
+# --- what the template ships ---
+.tooling/local-ci/synced-paths-check.sh | .tooling/local-ci/test-synced-paths-check.sh | A listed skill without `owner: template`, and a skill kept out that carries it, turn the check red
+.githooks/pre-commit.repo | .tooling/local-ci/test-pre-commit-repo.sh | A commit that adds a file under src/ without listing it in .synced-paths.txt, or deletes a listed file and leaves its line, is stopped with the file named; a commit that changes a file or touches nothing under src/ does not run the check
+.tooling/local-ci/shipped-text-check.sh | .tooling/local-ci/test-shipped-text-check.sh | A shipped skill or rule with an `(= …)` aside or a negative statement turns the check red, the fixed text turns it clean, and a missing check is red rather than clean
+.tooling/local-ci/machine_wide_deps.py | .tooling/local-ci/test-machine-wide-deps.sh | A listed file without the `@machine-wide` mark that imports or names a marked path, and a row of the shipped contracts or layout table that a derivation without the marked paths reads as missing, turn the check red; a marked file leaning on a marked one, a comment and a line that tests for the file first do not
+src/ | .tooling/local-ci/test-shipped-capacity.sh | No shipped file is over the capacity it declares
+src/.claude/skills/explainer-pages/scripts/install_toc.py | .tooling/local-ci/test-explainer-pages-toc.sh | Each page gets one line that loads the root's contents sidebar by a path that resolves from the page, and a second run changes nothing
+src/.claude/skills/explainer-pages/scripts/check-tab-links.py | .tooling/local-ci/test-explainer-pages-toc.sh | A page that loads the sidebar by a wrong path and a copy left in a tier are named, and a correct tree has no finding
+src/pages/_common/toc-sidebar.js | .tooling/local-ci/test-explainer-pages-toc.sh | The sidebar finds a tab's top page from the page's own address and builds the tier > tab > folder > page tree from the page list (tried where node is installed)
+src/.claude/skills/explainer-pages/scripts/toc_list.py | .tooling/local-ci/test-explainer-pages-toc.sh | The page list of a tier holds every tab's pages by their titles, a rewrite brings it to what pages/ holds now, and the template's .gitignore leaves it out at every depth
+src/.claude/skills/explainer-pages/scripts/toc_order.py | .tooling/local-ci/test-explainer-pages-toc.sh | A tab's pages in the page list follow the order of the links in its top page's data-toc-pages element, a page the links leave out goes last in path order, and none is dropped

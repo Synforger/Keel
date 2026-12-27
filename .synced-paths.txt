@@ -1,0 +1,426 @@
+# =============================================================================
+# agent-template synced paths
+# =============================================================================
+# 派生エージェント repo へ降ろす path 一覧。 何を降ろすかの真値はこの file 1 本で、 派生の .synced-paths.txt は例外だけを書く。
+# - sync-from-base.sh = ここに列挙された path と派生が足した path を、 派生が `!` で外した物を除いて base 最新で上書き
+#   (= ここに足した path は、 派生が何もしなくても次の取り込みで全エージェントに降りる)
+# - 派生がここに列挙された path を外すには `!<path>  # <理由>` が要る (= 理由の無い `!` は sync が名指して止まる)
+# - promote-to-base.sh = sync と同じ集合の path の派生変更のみ base へ昇格
+# - どちらにも列挙されていない path = 派生固有の自由領域 (= 人格 / 実プロジェクト / journal 実コンテンツ等)
+#
+# 表記 path は派生先 root からの相対 path (= base 側の src/ プレフィックスは剥がす)
+# 末尾 / で dir 全体を意味する (= 配下全 file を再帰的に sync)
+#
+# 機械全体の印: 列挙の行の末尾に `# @machine-wide <理由>` を付けた path は、 口座の設定が 1 本の写しを呼ぶ hook とその試験。
+#   既定は他の path と同じく全派生へ降りる (= 写しが 1 つの器ではそれが正しい)。 呼ばれる写しを持たない派生は、
+#   自分の `.synced-paths.txt` に `!@machine-wide  # <理由>` を 1 行書く (= 印の付いた path が全部外れ、 型が後から
+#   印つきで足した path も自動で外れる)。 約束の表 (`.tooling/contracts.base.txt`) の同じ道具の行は、 対象の頭の `?` で
+#   持たない派生では見ない
+# =============================================================================
+
+# === 機構 script (= 真値は base、 派生で勝手に編集しない) ===
+.tooling/docs-check/docs-check.sh
+.tooling/startup/detect-duplicates.py
+.tooling/startup/detect-stale-rules.sh
+.tooling/session-end/extract-artifact-index.sh
+.tooling/session-end/close-checks.sh   # 締めの機械の段を 1 回の呼びで流す (skill session-end Step 2)
+.tooling/session-end/close-push.sh   # 締めの commit から push までを 1 回の呼びで流す (skill session-end Step 3)
+.tooling/hooks/skill_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/skill_triggers.py   # @machine-wide skill_gate が読む
+.tooling/hooks/skill_reads.py   # @machine-wide skill_gate が読む
+.tooling/hooks/skill-triggers.base.toml   # @machine-wide 型が配る skill の行。 skill_gate が派生の表の下に重ねて読む
+!.tooling/hooks/skill-triggers.toml   # 派生だけの skill の行と、 型の行へ足す条件 (= 型の file は雛形)
+.tooling/hooks/subagent_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/schedule_wakeup_gate.py   # @machine-wide 口座の設定の UserPromptSubmit と PreToolUse が呼ぶ
+.tooling/hooks/ci_duplicate_guard.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/commit_paths_guard.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/bypass_prompt_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/test_time_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/answer_only_mark.py   # templates/claude-parent.json の UserPromptSubmit が呼ぶ
+.tooling/hooks/answer_only_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
+.tooling/hooks/close_announce_gate.py   # templates/claude-parent.json の Stop が呼ぶ
+.tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse と PostToolUseFailure が呼ぶ
+.tooling/hooks/long_run_gate.py   # templates/claude-parent.json の PreToolUse・PostToolUse・PostToolUseFailure が呼ぶ
+.tooling/hooks/long-run.toml   # long_run_gate の線の秒と記録を捨てる日数
+.tooling/hooks/process_name_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
+.tooling/hooks/budget_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
+.tooling/hooks/deployed_clone_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
+.tooling/commit/precommit-conflict-check.sh
+.tooling/commit/setup-hooks.sh
+.githooks/pre-commit   # 派生の commit の汎用の段。 派生だけの段は `.githooks/pre-commit.repo` (= 派生の持ち物で、 ここに載せない)
+.tooling/commit/check-conflict-markers.sh   # pre-commit と型の CI が呼ぶ
+.tooling/commit/select_tests.py   # エージェントの pre-commit が呼ぶ (= 流す試験を約束の表から選ぶ)
+.tooling/commit/run_gate_tests.py   # エージェントの pre-commit が呼ぶ (= 選んだ試験を 1 分の枠の中で並列に流す)
+.tooling/commit/synced_copy.py   # run_gate_tests が呼ぶ (= stage した物が取り込みの写しそのものかを見る)
+.tooling/commit/check_staged_docs.py   # エージェントの pre-commit が呼ぶ (= stage した md の docs-check の赤で止める)
+.tooling/startup/startup-status.sh   # 起動の入口 (= hook が読む手 (load・operator_deck・remote_sync・pending_approvals・e2e_gate) だけを流す)
+.tooling/startup/resident-checks.sh   # 常駐の入口 (= 器の更新が機械で 1 本だけ呼び、 機械の状態の手を流す。 実行権つき)
+.tooling/startup/close-checks.sh   # 締めの入口 (= skill session-end が呼び、 作業の散らかりの手を流して直せずに残った赤を置く)
+.tooling/startup/steps.sh   # 3 本の入口が source する、 起動の検査の手の本体
+.tooling/startup/start_view.py   # 起動の hook (tier_load) が出す「起動の検査」の節を組み立てる
+.tooling/startup/once_per_start.py   # 1 回の起動の 10 本の part で、 起動の検査を 1 回だけ流す
+.tooling/startup/startup_state.py   # 常駐の測り・締めの残り・集計の時刻の置き場
+.tooling/startup/close_report.py   # 締めの赤を段ごとの file に置く (0 件なら消す)
+.tooling/startup/children_done.py   # 起動と締めの children の手が呼ぶ (= 完了の報告から 1 時間を超えて残る子を名指す)
+.tooling/startup/aggregate_due.py   # 集計の手を 24 時間に 1 回だけ流す判定
+.tooling/startup/action_policy.py   # 起動の hook と close-checks が呼ぶ (= 当たる反応の決まりを場所ごとに出す)
+.tooling/startup/action-policy.txt   # action_policy が読む反応の決まりの本文
+.tooling/startup/audit-known.sh
+.tooling/startup/audit_findings.py
+.tooling/startup/check-launch-pins.py
+.tooling/startup/check_claude_version.py
+.tooling/distribute/guard-update.sh
+.tooling/startup/check-deployed-clones.sh
+.tooling/startup/deployed_clone_hold.py   # check-deployed-clones.sh が、 遅れを数えた clone について自動の更新の止めを読ませる
+.tooling/startup/check_platform.py
+.tooling/startup/template_lag.py
+.tooling/startup/template_lag_verdict.py   # template_lag が読む判定
+.tooling/_README.md
+
+# docs-check が呼ぶ検査本体 (= step が増えた分は docs-check/ に置き、 script 側は薄く保つ)
+.tooling/docs-check/docs-scan.py
+.tooling/docs-check/drop-base-duplicates.py
+.tooling/docs-check/journal-integrity.py
+.tooling/docs-check/check-rule-references.py
+.tooling/docs-check/check-rule-hits.py
+.tooling/docs-check/check-vision-shape.py
+.tooling/docs-check/check-bare-files.py
+.tooling/docs-check/check-unit-body.py
+.tooling/startup/capacity-candidates.py
+
+# 引数や走査で決まる階層へ書く script (= extract-artifact-index / build-rule-registry) が、 書く前に入口の番人へ訊く口
+.tooling/lib/guard-may-write.py
+.tooling/lib/guard-place.sh
+
+# 起動の本体 (= 最初の発話から階層を決めて claude を起動する。 起動の固定の検査 check-launch-pins.py が読む先)
+.tooling/lib/claude-launch.py
+# 起動の本体が全部のタブに当てる表 (= 外す道具・足す環境変数と設定。 子のタブだけの表 templates/claude-child.json は派生の持ち物)
+templates/claude-parent.json
+# 階層を何段でも同じ手順で数える部品 (= 起動・docs-check・台帳・容量の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
+.tooling/lib/tier_paths.py
+# skill の md (= SKILL.md と同じ folder に割った続きの file) を見分ける部品 (= 台帳・docs-check・commit の重複の検査が import か呼び出しで使う。 無いと読み込みで落ちる)
+.tooling/lib/skill_files.py
+# 入れ子の checkout (= `.git` が file の folder) を歩かない判定 (= docs-check の走査と journal 整合が import する。 無いと読み込みで落ちる)
+.tooling/lib/nested_checkouts.py
+
+# 締めの push (= close-push.sh) と起動の検査の commit が同じ鍵を取る部品 (= 鍵の folder を pid つきで作って rename する。 無いと close-push が鍵を取れず止まる)
+.tooling/lib/dir_lock.py
+.tooling/lib/dir_lock_judge.py
+
+# 締めで操作者の言葉を段の log.md に全部書かせる道具と、触った Deck の行に経緯を足させる道具 (= close-checks.sh が流す extract-operator-words.py と check_log_words.py と extract-touched-tasks.py と、それが import する部品。
+# 手順だけ降りて道具が無いと、 締めが存在しない script を指す)
+.tooling/session-end/extract-operator-words.py
+.tooling/session-end/check_log_words.py
+.tooling/session-end/check_complaint_destinations.py   # 苦言の語を含む発話の行き先が意見の行か直した所かを見る (close-checks.sh が流す)
+.tooling/session-end/complaint_destinations.py   # check_complaint_destinations.py が呼ぶ判定
+.tooling/session-end/complaint-words.txt   # 苦言の語の一覧 (check_complaint_destinations.py が読む)
+.tooling/session-end/extract-touched-tasks.py
+.tooling/session-end/touched_tasks.py
+.tooling/lib/file_last_change.py
+.tooling/lib/operator_words.py
+.tooling/lib/deck_answers.py   # extract-operator-words が、 Deck の答えが入った知らせの行の答えを読む
+.tooling/lib/session_transcript.py
+.tooling/lib/session_scope.py
+.tooling/lib/client_openings.py
+.tooling/lib/local_tier_names.py
+.tooling/lib/peer_terms.py
+.tooling/lib/shell_segments.py   # 印の無い部品 (answer_only・parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに ci_duplicate_guard・commit_paths_guard・test_time・skill_triggers が読む)
+.tooling/lib/test_time.py   # 印の無い部品 (parent_hands) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate・skill_triggers が読む)
+.tooling/lib/test_time_store.py   # @machine-wide test_time_gate が読む
+.tooling/lib/e2e_gate.py   # @machine-wide test_time_gate が読む (= 手元の e2e の関所の判定)
+.tooling/lib/e2e_gate_store.py   # @machine-wide test_time_gate が読む (= 手元の e2e の関所の読み書き)
+.tooling/lib/test_time_log.py   # 印の無い部品 (commit/run_gate_tests.py) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_store が読む)
+.tooling/lib/load_line.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
+.tooling/lib/load_line_store.py   # 印の無い部品 (client_capacity) も読む共有の lib なので全部の派生に降ろす (= ほかに test_time_gate が読む)
+.tooling/lib/parallel_test_runner.py   # commit/run_gate_tests.py が呼ぶ (= 選んだ試験を並列で流し、 枠を越えた物は持ち越す。 hook の無い派生にも降ろす)
+.tooling/lib/answer_only.py   # answer_only_mark・answer_only_gate が読む
+.tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
+.tooling/lib/close_announce.py   # close_announce_gate が読む
+.tooling/lib/stranded_question.py   # close_announce_gate が読む (= 操作者の居ない turn が問いで閉じる形の判定)
+.tooling/lib/loop_order.py   # @machine-wide schedule_wakeup_gate が読む
+.tooling/lib/loop_order_store.py   # @machine-wide schedule_wakeup_gate が読む
+.tooling/lib/tool_time.py   # tool_time_line が読む
+.tooling/lib/parent_hands.py   # tool_time_line・parent_hands_line が読む
+.tooling/lib/parent_hands_store.py   # parent_hands_line が読む
+.tooling/lib/turn_hands_store.py   # tool_time_line が読む
+.tooling/lib/long_run.py   # long_run_gate が読む
+.tooling/lib/long_run_store.py   # long_run_gate が読む
+.tooling/lib/process_name.py   # process_name_gate が読む
+.tooling/lib/budget_gate.py   # budget_gate の hook と plan_run の unit start が読む
+.tooling/lib/deployed_clone.py   # deployed_clone_gate が読む
+.tooling/lib/deployed_clone_store.py   # deployed_clone_gate が読む
+.tooling/lib/ci_runs.py   # merge_full_run・tool_actions・ci_speed が読む
+.tooling/lib/ci_runs_store.py   # merge_full_run・tool_actions・ci_speed が読む
+.tooling/lib/dep_audit.py   # dep_audit_run・dep_audit_status が読む
+.tooling/lib/dep_audit_store.py   # dep_audit_run・dep_audit_status が読む
+.tooling/lib/pr_workflows.py   # pr-land が読む
+.tooling/lib/platform_tool.py   # pr-land が merge の後に、 器の道具かを読む
+.tooling/lib/check_durations.py   # pr-land が、 検査を 1 分を超えて待った時に長かった検査を読む
+.tooling/lib/expectation_change.py   # pr-land が、 題が fix の PR が試験の期待の行を変えていないかを読む
+
+# 検査が通るのを待ってから merge する道具 (= skill base-sync が、 型へ上げた PR をこれで merge させる。 無いと手順が存在しない script を指す)
+.tooling/work/pr-land.sh
+.tooling/work/merge_full_run.py   # pr-land.sh が merge の後に呼ぶ (= 記録と、 private の repo の全部の流し)
+.tooling/work/test-time.py   # @machine-wide test_time_gate の受け入れの命令
+.tooling/work/load-pass.py   # @machine-wide test_time_gate の止めた文と窓の文が名指す、 負荷の線の許可を子のタブへ渡す命令
+
+# 起動の検査 pages_orphans (= startup-status.sh が呼ぶ。 階層の pages/ に残った、 生きているタブの物でない folder を出す)
+.tooling/startup/pages_orphans.py
+.tooling/startup/route_by_owner.py
+.tooling/startup/owner_routing.py
+.tooling/startup/owner_table.py
+.tooling/startup/tool_actions.py
+.tooling/startup/dep_audit_run.py
+.tooling/startup/dep_audit_status.py
+.tooling/startup/merge_runs.py
+.tooling/startup/ci_speed.py
+.tooling/startup/parent_hands_line.py
+# 固定費と計画を測る道具 (= startup-status.sh の tab_health・fixed_cost・plan_budget・leftovers の行。 設定 plan-run.toml は派生が見本から作る)
+.tooling/startup/tab_health.py
+.tooling/startup/ticket_stays.py
+.tooling/startup/client_capacity.py   # startup-status の same_login と compacted_first の行
+.tooling/hooks/fixed_cost.py   # @machine-wide 口座の設定の hook が呼ぶ
+.tooling/hooks/startup_reads.py   # @machine-wide fixed_cost が読む
+.tooling/startup/fixed_cost_summary.py
+.tooling/startup/startup_size.py   # startup-status の startup_size の行
+.tooling/startup/startup_size_verdict.py   # startup_size が読む判定
+.tooling/startup/question_marks.py   # startup-status の question_marks の行
+.tooling/lib/question_counts.py   # question_marks が読む
+.tooling/work/plan_run.py
+.tooling/work/plan-run.toml.example
+.tooling/work/ledger.toml.example
+.tooling/work/find_image.py
+.tooling/work/model-prices.toml
+.tooling/lib/usage_window.py
+.tooling/lib/usage_records.py
+.tooling/lib/session_views.py
+.tooling/lib/rule_effect.py
+.tooling/lib/usage_cost.py
+.tooling/lib/repo_leftovers.py
+.tooling/lib/leftover_keep.py
+.tooling/lib/pc_label.py
+.tooling/lib/plan_units.py
+.tooling/lib/plan_cost.py
+.tooling/lib/plan_ledger.py
+.tooling/lib/unit_runs.py
+.tooling/lib/operator_deck.py
+.tooling/lib/client_config.py   # client の設定とこの機械の名前を読む口 (= Stop の hook と使用量の部品が通す。 全部の派生に降ろす)
+.tooling/lib/client_tabs.py   # client の tabs の path を返す口 (= 呼ぶ部品と startup の steps.sh が通す。 全部の派生に降ろす)
+.tooling/lib/deck_settle.py
+.tooling/startup/deck_lines.py
+.tooling/lib/image_hits.py
+.tooling/lib/yardstick_store.py
+.tooling/startup/actions_verdict.py
+.tooling/startup/pending_approvals.py
+.tooling/startup/peer_health.py
+.tooling/startup/e2e_gate_line.py
+.tooling/startup/unchecked_repos.py
+.tooling/startup/unresolved.py   # startup-status の unresolved の行と、 鍵を票に結ぶ route
+.tooling/lib/unresolved_streaks.py   # unresolved の判定
+.tooling/lib/unresolved_store.py   # unresolved の記録の読み書きと tabs
+# 起動で読む journal を選ぶ命令 (= 全文の 1 本と、 ほかのタブの一覧。 journal/_README.md と締めの skill が名指す)
+.tooling/startup/journal_index.py
+.tooling/startup/plans_stale.py
+.tooling/startup/tree_checks.py
+# 起動で読む物を根から起動の段まで集めて出す道具と、 どの段でも読む file の名前の表 (= 段だけの足しは段の load.txt に書く)
+.tooling/startup/tier_load.py
+.tooling/lib/load_list.py   # load.txt の読み方と紹介の file の一覧 (= tier_load・容量の検査・持ち主の振り分けが使う)
+load.txt
+
+# docs-check step 11 が呼ぶ台帳生成 (= 出荷しないと step が空振りのまま PASS を出す)
+.tooling/rules/build-rule-registry.py
+
+# 発火記録の集計 (= startup-status の rule_hits 行と、 容量超過時の候補出しが実績を借りる先。
+# 出荷しないと、 派生は docs-check step 13 で記録を書かされるのに読む道具が無く、 候補は全部「発火 0」 で出る)
+.tooling/rules/rule-hits-summary.py
+
+# 静的容量の階層別合計 (= startup-status が呼ぶ) と、 それが数える skill の一覧、 docs-check step 15 の本体
+.tooling/startup/check-static-capacity.sh
+.tooling/lib/skill-listing.py
+.tooling/docs-check/check-positive-form.py
+.tooling/docs-check/check-equals-asides.py
+.tooling/docs-check/check-rewrite-keeps.py
+# 決まりの文を読む検査と台帳が共有する code block の読み方
+.tooling/lib/md_fences.py
+# 型が配る宣言 2 枚 (= 置き場と約束の表のうち型が配る分。 派生だけの物は派生の layout.txt・contracts.txt に書く。 検査は 4 枚を足して読む)
+.tooling/layout.base.txt
+.tooling/contracts.base.txt
+.tooling/docs-check/check-declarations.py
+
+# 配る script の test (= 派生が script を直した時に、 同じ test で確かめられるようにする)
+.tooling/tests/test-deployed-clones.sh
+.tooling/tests/test-claude-launch.sh
+.tooling/tests/test-pr-land.sh
+.tooling/tests/test-pr-land-checks.sh
+.tooling/tests/test-merge-full-run.sh
+.tooling/tests/test-derived-pre-commit.sh
+.tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
+.tooling/tests/test-load-gate.sh   # @machine-wide test_time_gate の負荷の前段の試験
+.tooling/tests/test-e2e-gate.sh   # @machine-wide test_time_gate の手元の e2e の関所の試験
+.tooling/tests/test-e2e-gate-line.sh
+.tooling/tests/test-load-line.sh   # load_line と load_line_store の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
+.tooling/tests/test-parallel-test-runner.sh   # parallel_test_runner の試験 (= lib を守るので、 hook の無い派生にも降ろす)
+.tooling/tests/test-tab-health.sh
+.tooling/tests/test-ticket-stays.sh
+.tooling/tests/test-client-capacity.sh
+.tooling/tests/test-client-tabs.sh
+.tooling/tests/test-fixed-cost.sh   # @machine-wide fixed_cost の hook の試験
+.tooling/tests/test-fixed-cost-summary.sh
+.tooling/tests/test-startup-size.sh
+.tooling/tests/test-plan-run.sh
+.tooling/tests/test-usage-records-cache.sh
+.tooling/tests/test-plan-cost.sh
+.tooling/tests/test-find-image.sh
+.tooling/tests/test-docs-scan.sh
+.tooling/tests/test-guard-update.sh
+.tooling/tests/test-conflict-markers.sh
+.tooling/tests/test-platform-check.sh
+.tooling/tests/test-template-lag.sh
+.tooling/tests/test-build-rule-registry.sh
+.tooling/tests/test-rule-hits-summary.sh
+.tooling/tests/test-check-declarations.sh
+.tooling/tests/test-static-capacity.sh
+.tooling/tests/test-launch-pins.sh
+.tooling/tests/test-claude-version.sh
+.tooling/tests/test-guard-may-write.sh
+.tooling/tests/test-guard-place.sh
+.tooling/tests/test-audit-known.sh
+.tooling/tests/test-artifact-index-number.sh
+.tooling/tests/test-artifact-index-scope.sh
+.tooling/tests/test-skill-gate.sh   # @machine-wide skill_gate の試験
+.tooling/tests/test-subagent-gate.sh   # @machine-wide subagent_gate の試験
+.tooling/tests/test-schedule-wakeup-gate.sh   # @machine-wide schedule_wakeup_gate の試験
+.tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
+.tooling/tests/test-close-announce-gate.sh   # close_announce_gate の試験
+.tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
+.tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
+.tooling/tests/test-long-run-gate.sh   # long_run_gate の試験
+.tooling/tests/test-process-name-gate.sh   # process_name_gate の試験
+.tooling/tests/test-budget-gate.sh   # budget_gate の試験
+.tooling/tests/test-deployed-clone-gate.sh   # deployed_clone_gate の試験
+.tooling/tests/test-question-marks.sh
+.tooling/tests/test-ci-duplicate-guard.sh   # @machine-wide ci_duplicate_guard の試験
+.tooling/tests/test-shell-segments.sh   # shell_segments の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
+.tooling/tests/test-test-time.sh   # test_time の判定の試験 (= 印の無い lib を守るので、 hook の無い派生にも降ろす)
+.tooling/tests/test-commit-paths-guard.sh   # @machine-wide commit_paths_guard の試験
+.tooling/tests/test-bypass-prompt-gate.sh   # @machine-wide bypass_prompt_gate の試験
+.tooling/tests/test-extract-operator-words.sh
+.tooling/tests/test-client-openings.sh
+.tooling/tests/test-action-policy.sh
+.tooling/tests/test-deck-lines.sh
+.tooling/tests/test-pages-orphans.sh
+.tooling/tests/test-startup-owners.sh
+.tooling/tests/test-dep-audit.sh
+.tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/close_announce_cases.py   # test-close-announce-gate.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= 深さの違う tiers/ の段と、 git が無視する段)
+.tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/usage_records_probe.py   # test-usage-records-cache.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/toc_sidebar_colors.py   # test-toc-sidebar-colors.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/stop_exited_group.py   # test-merge-full-run.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/dir_lock_killed_probe.py   # test-dir-lock.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/test-tier-paths.sh
+.tooling/tests/test-tier-readable.sh
+.tooling/tests/test-scan-refused.sh
+.tooling/tests/test-tier-forms.sh
+.tooling/tests/test-peer-health.sh
+.tooling/tests/test-unchecked-repos.sh
+.tooling/tests/test-unresolved.sh
+.tooling/tests/test-journal-index.sh
+.tooling/tests/test-tier-load.sh
+.tooling/tests/test-journal-grep.sh
+.tooling/tests/test-log-words.sh
+.tooling/tests/test-complaint-destinations.sh
+.tooling/tests/test-touched-tasks.sh
+.tooling/tests/test-plans-stale.sh
+.tooling/tests/test-tree-checks.sh
+.tooling/tests/test-startup-status.sh
+.tooling/tests/test-startup-entries.sh
+.tooling/tests/test-docs-check.sh
+.tooling/tests/test-check-tab-links-added.sh
+.tooling/tests/test-toc-sidebar-fold.sh
+.tooling/tests/test-toc-sidebar-colors.sh
+.tooling/tests/test-stale-rules.sh
+.tooling/tests/test-detect-duplicates.sh
+.tooling/tests/test-rewrite-keeps.sh
+.tooling/tests/test-commit-hooks.sh
+.tooling/tests/test-close-checks.sh
+.tooling/tests/test-dir-lock.sh   # dir_lock と dir_lock_judge の試験 (= 締めの push の鍵を守る)
+.tooling/tests/test-select-tests.sh
+
+# === rules 必須 file (= 機構の真値書類) ===
+rules/_README.md
+rules/base.md   # 全エージェント共通の決まり (= src/load.txt の shared の行が起動で読ませる)
+
+# === skill 必須 file (= skills folder の運用・雛形と、機構の真値書類) ===
+.claude/skills/_README.md
+.claude/skills/_template.md
+.claude/skills/rule-registry/SKILL.md
+.claude/skills/code-writing/SKILL.md
+.claude/skills/explainer-pages/SKILL.md
+.claude/skills/explainer-shape/SKILL.md
+.claude/skills/explainer-pages/scripts/check-tab-links.py
+.claude/skills/explainer-pages/scripts/install_toc.py
+.claude/skills/explainer-pages/scripts/toc_list.py
+.claude/skills/explainer-pages/scripts/toc_order.py
+
+# 全エージェント共通の skill (= 体の使い方 / 公開の repo の作法 / 決め方とレビュー / 型と器の取り込み / 締め / 計画書 / 外の実装 /
+# branch と merge / ブラウザの使い方 / Office 文書の上書き / タブどうしの連絡)
+.claude/skills/sub-agent/SKILL.md
+.claude/skills/sub-agent/handing-and-receiving.md
+.claude/skills/child-tab/SKILL.md
+.claude/skills/tab-messages/SKILL.md
+.claude/skills/tab-received/SKILL.md
+.claude/skills/public-repo/SKILL.md
+.claude/skills/review-rules/SKILL.md
+.claude/skills/human-readable-output/SKILL.md
+.claude/skills/base-sync/SKILL.md
+.claude/skills/session-end/SKILL.md
+.claude/skills/session-end/move-to-work.md
+.claude/skills/implementation-plan/SKILL.md
+.claude/skills/external-implementation/SKILL.md
+.claude/skills/branch-merge/SKILL.md
+.claude/skills/browser-use/SKILL.md
+.claude/skills/office-edit/SKILL.md
+.claude/skills/browser-use/scripts/check-page.sh
+.claude/skills/browser-use/scripts/measure-page.mjs
+.claude/skills/browser-use/scripts/close-chrome.mjs
+.claude/skills/browser-use/scripts/serve_loopback.py
+
+# === 構造テンプレ (= 全階層共通の運用 1 本 + 雛形 file 集) ===
+# folder の運用は親の `<kind>/_README.md` 1 本が真値で、 下の階層には写しを置かない。
+# 雛形 dir は中身ごと往復させる (= 階層インターフェースの形そのものが契約)。
+tiers/_README.md
+tiers/_template-tier/
+
+# pages/ = 説明のページとタブのメモの置き場の運用と、 タブの folder の雛形 (= 階層のトップ index.html は派生がタブの一覧を書くので除外)
+pages/_README.md
+pages/_template-tab/
+pages/_common/
+journal/_README.md
+work/_README.md
+plans/_README.md
+plans/_template.md
+research/_README.md
+research/_template.md
+profile/_README.md
+profile/_template.md
+
+# === sync 対象外の宣言 (= `!` prefix、 理由コメント必須) ===
+# src/ に出荷しているが sync では降ろさない file。 init (= src/ の追跡 file を全部写す) で
+# 一度だけ届き、 以降は派生の持ち物になるもの。
+# 宣言漏れは `.tooling/local-ci/synced-paths-check.sh` が FAIL で検出する
+# (= 「列挙も除外宣言もされていない出荷 file」 = 降ろし忘れの機械検出)。
+!CLAUDE.md                          # init で CLAUDE.template.md から展開、 派生で書き換える
+!vision.md                          # init で vision.template.md から展開、 派生が状態を書く
+!.gitignore                         # init で .gitignore.template から展開、 派生で加筆する
+!profile/profile.md                 # init で profile.template.md から展開、 派生が書く
+!rules/always.md                    # 形態 D: base 出荷は § meta のみ、 派生 personal section と手動 merge
+!.claude/skills/automation-machinery/SKILL.md # 機構の表は派生ごとに script 構成が違う (= base 版は雛形、 規律の節だけ共通)
+!.tooling/startup/duplicates-allowlist.txt  # 登録行は派生の実 file を名指しする (= base へ運ぶと他派生に無い path が並ぶ)
+!.tooling/startup/pc-labels.example.txt     # 派生は pc-labels.txt を自分で持つ、 base 版は書き方の例
+!.tooling/startup/deployed-clones.example.txt # 派生は deployed-clones.txt を自分で持つ、 base 版は書き方の例
+!.tooling/startup/row-owners.example.txt    # 派生は row-owners.txt を自分で持つ、 base 版は書き方の例
+!.tooling/session-end/opinion-box.example.txt # 派生は opinion-box.txt を自分で持つ (= 意見箱のテーマの番号は派生ごとに違う)、 base 版は書き方の例
+!.tooling/claude-launch.sh          # 起動の入口は agent ごとに claude へ足す旗を持つ (= init で一度だけ届く)
+!pages/index.html                   # 階層のトップは派生がタブの一覧を書く (= 雛形としては init で一度だけ届く)

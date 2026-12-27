@@ -1,0 +1,50 @@
+---
+title: .claude/skills/ の運用 (全階層共通の真値)
+description: 特定の作業中にだけ効く手順の置き場。何を入れるか / 置き場と命名 / frontmatter / 足し方 / _archive の基準
+updated: 2026-10-26
+capacity: 3KB
+---
+
+# .claude/skills/ の運用
+
+> **全階層共通の真値**。どの段の `<階層>/.claude/skills/` も同じ運用で、**下の階層に本 file と雛形の写しは置かない**。毎 session 効くルールは `rules/base.md` (全エージェント共通) と `rules/always.md` が持ち、skill と混ぜない。
+
+## 何を入れる
+
+- **特定の作業中にだけ効く手順**。置く層の判定は `.claude/skills/rule-registry/SKILL.md § ルールを足す時の判定`
+- 1 skill = 1 場面。本文は呼んだ時にだけ読まれる
+
+## 置き場と載り方
+
+- `<階層>/.claude/skills/<name>/SKILL.md`。その階層でだけ効くものはその階層に置く
+- 一覧 (`description` + `when_to_use`) はハーネスが出す。親は起動時から、下の階層は**その階層の file を初めて読んだ時**から載り、session の終わりまで残る。下の段を読むと上の段も載る。索引は持たない
+- **gitignored な階層の skill はハーネスが探さない**。起動の読み込み (`.tooling/startup/tier_load.py`) がその階層の skill の一覧を出すので、それを一覧の代わりに読む
+
+## 持ち主
+
+**直すのは持ち主のタブで、ほかのタブは持ち主へ `tabs send` で渡す**。持ち主は frontmatter の `owner` で、型から降りる skill は `template` (直したら `base-sync` で上げる)。
+
+## 命名
+
+- folder 名は skill 名で、kebab-case、読者の語で付ける
+- **`_` で始まる folder は作らない**。`_template/SKILL.md` も skill として拾われるため。skills 直下の file と `_archive/` の中は拾われない
+
+## frontmatter
+
+- `title` / `description` (何の手順かを 1 行で) / `when_to_use` / `updated`
+- **`when_to_use` は作業の場面で書く**。「〜する直前」「〜を始める時」の形にし、特定の発話に依存させない
+- 一覧は毎 session 文脈に入る。階層ごとの合計は `.tooling/startup/check-static-capacity.sh` が別枠で数える
+
+## 容量
+
+**skill の本文には上限を置かず、要る手順は全部書く**。上限があるのは毎回文脈に入る一覧だけ。
+
+- Why: 本文は呼んだ時にしか読まれない。上限があると、効いている手順が長いという理由で削られる
+
+## 足す時
+
+`.claude/skills/_template.md` を `<name>/SKILL.md` へコピーして埋める。`when_to_use` を作業の場面で書けば、一覧に載って呼ばれる。常時 load 側に索引は持たない。
+
+## _archive
+
+退役した skill は `.claude/skills/_archive/<name>.md` へ file として移す (`git mv` + 理由 1 行)。一覧から外れ、中身は残る。台帳の行は `retired: true` で残す。

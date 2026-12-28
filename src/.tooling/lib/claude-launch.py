@@ -50,8 +50,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from local_tier_names import tier_aliases  # noqa: E402
 from tier_paths import direct_tiers, is_tier, lineage, tier_folders  # noqa: E402
 
-# model は **alias 1 語だけで書く** (= 版も文脈の変種も名指ししない)。 alias は CLI が持つ表で
+# 既定の model は **alias 1 語だけで書く** (= 版も文脈の変種も名指ししない)。 alias は CLI が持つ表で
 # 毎回その時点の最新へ解決される。 版つき id も変種の接尾辞 (= [1m]) も、 既定が変わった日に古い形へ貼り付く。
+# 版を名指すのは、 最新の版では仕事が進まない段だけで、 段の持ち主が `TIER_PROFILE` に書く (= 手順は skill `tier-model`)。
 MODEL = "opus"
 #: 階層ごとに既定と違う model で起動するタブ (= 階層 → alias)。 `normal` は操作者との接点で、 操作者の言葉を読んで
 #: ほかのタブを動かす決めを持つので、 判断の強い model で起動する。 ここに無い階層は `MODEL`
@@ -64,10 +65,11 @@ FAST_MODE = False
 PARENT_PROFILE = Path("templates") / "claude-parent.json"
 #: 子のタブにだけ重ねる起動の設定。 鍵は親の物と、 `model`・`effort` (= 既定)、 `models`・`efforts` (= 親が選べる値)
 CHILD_PROFILE = Path("templates") / "claude-child.json"
-#: 階層ごとの model をエージェントが決める設定 (= 鍵 `models` に 階層 → alias)。 在れば `TIER_MODELS` に代わり、 無ければ型の既定
+#: 階層ごとの model をエージェントが決める設定。 鍵 `models` は段のタブ (= 在れば `TIER_MODELS` に代わる)、 `child_models` は
+#: その段の子のタブ (= 在れば子の表の `model` に代わる)。 どちらも 階層 → `MODEL_NAME` の形
 TIER_PROFILE = Path("templates") / "claude-tiers.json"
-#: 上書きに書ける alias の形 (= 英小文字の 1 語。 版も変種も書かない)
-ALIAS = re.compile(r"[a-z]+")
+#: 階層の表に書ける model の形 (= alias 1 語か、 版つきの id `claude-<名前>-<版>`。 変種の接尾辞は書かない)
+MODEL_NAME = re.compile(r"[a-z]+|claude-[a-z]+(-[0-9]+)+")
 #: 信頼を代わりに書く判定が読む、 GitHub の repo の URL の形。 HTTPS は github.com だけ、 SSH は github.com と
 #: この機械の ssh の host の別名 `github-<名前>`。 path は `<owner>/<repo>` の 2 段。 user の所に区切りの字を許さないのは、
 #: git が host と読む所を user と読み違えないため
@@ -284,21 +286,28 @@ def load_child_profile() -> dict:
     return load_profile(CHILD_PROFILE, "子は既定で起動します")
 
 
-def load_tier_models() -> dict:
-    """階層ごとの model。 エージェントの `templates/claude-tiers.json` の `models` が在ればそれ、 無いか読めなければ `TIER_MODELS`。"""
+def load_tier_models(key: str = "models") -> dict:
+    """階層の表 (`TIER_PROFILE`) の `key` の、 階層ごとの model。 file か鍵が無い・読めない時は型の既定 (= `models` は `TIER_MODELS`、
+    `child_models` は空)。 形の違う行は、 その段だけを型の既定に戻して 1 行言う (= 1 つの段の書き間違いが、 ほかの段を変えない)。"""
+    default = TIER_MODELS if key == "models" else {}
     path = AGENT / TIER_PROFILE
     if not path.is_file():
-        return TIER_MODELS
+        return default
     try:
-        models = json.loads(path.read_text(encoding="utf-8")).get("models")
+        models = json.loads(path.read_text(encoding="utf-8")).get(key)
     except (OSError, ValueError, AttributeError) as error:
         say(f"{path} を読めません (= 型の既定の model で起動します): {error}")
-        return TIER_MODELS
-    if not isinstance(models, dict) or not all(
-            isinstance(tier, str) and isinstance(alias, str) and ALIAS.fullmatch(alias) for tier, alias in models.items()):
-        say(f"{path} の models は 階層 → alias 1 語 で書きます (= 型の既定の model で起動します)")
-        return TIER_MODELS
-    return models
+        return default
+    if models is None and key != "models":
+        return default
+    if not isinstance(models, dict):
+        say(f"{path} の {key} は 階層 → model の表で書きます (= 型の既定の model で起動します)")
+        return default
+    wrong = {tier for tier, model in models.items() if not isinstance(model, str) or not MODEL_NAME.fullmatch(model)}
+    for tier in sorted(wrong):
+        say(f"{path} の {key} の {tier} は alias 1 語か claude-<名前>-<版> で書きます (= この段は型の既定の model で起動します)")
+    return {**{tier: model for tier, model in models.items() if tier not in wrong},
+            **{tier: default[tier] for tier in wrong if tier in default}}
 
 
 #: 起動の設定の鍵と、 その値の形 (= 形の違う値は 1 行で言って使わない)
@@ -359,21 +368,22 @@ def parent_launch(parent: dict) -> tuple[list[str], dict[str, str], list[str]]:
     return args, env, notes
 
 
-def child_launch(message: str, parent: dict, child: dict) -> tuple[str, str, list[str], dict[str, str], list[str]]:
+def child_launch(message: str, parent: dict, child: dict,
+                 tier_model: str | None = None) -> tuple[str, str, list[str], dict[str, str], list[str]]:
     """子のタブの (model, effort, claude へ足す引数, 足す環境変数, 子に知らせる行)。
 
     親が `<child-start>` の行で選んだ model と effort は、 子の表の `models`・`efforts` に在る時だけ採る
-    (= 無い値は既定で起動し、 そのことを知らせる行に足す)。"""
+    (= 無い値は既定で起動し、 そのことを知らせる行に足す)。 `tier_model` は、 階層の表が親の段の子に決めた model (= 子の表の既定に代わる)。"""
     notes: list[str] = []
     profile = merged_profile(checked_profile(parent, notes, PARENT_PROFILE, PARENT_PROFILE_KEYS),
                              checked_profile(child, notes))
-    chosen = {"model": profile.get("model", CHILD_MODEL), "effort": profile.get("effort", EFFORT)}
+    chosen = {"model": tier_model or profile.get("model", CHILD_MODEL), "effort": profile.get("effort", EFFORT)}
     fields = child_fields(message)
     for key, allowed_key in (("model", "models"), ("effort", "efforts")):
         asked = fields.get(key)
         if not asked:
             continue
-        if asked in profile.get(allowed_key, [chosen[key]]):
+        if asked == chosen[key] or asked in profile.get(allowed_key, []):
             chosen[key] = asked
         else:
             notes.append(f"子の {key}={asked} は {CHILD_PROFILE} の {allowed_key} に無いので、 {chosen[key]} で起動します")
@@ -701,7 +711,7 @@ def main() -> int:
     is_child = bool(os.environ.get("AGENT_CHILD"))
     if is_child:
         model, effort, profile_args, profile_env, notes = child_launch(
-            message, load_parent_profile(), load_child_profile())
+            message, load_parent_profile(), load_child_profile(), load_tier_models("child_models").get(tier))
     else:
         model, effort = load_tier_models().get(tier, MODEL), EFFORT
         profile_args, profile_env, notes = parent_launch(load_parent_profile())

@@ -1,8 +1,8 @@
 ---
 title: 段ごとに起動の model を決める
-description: 段のタブとその子のタブを起動する model を、版つきの id か alias で段の持ち主が決める手順
+description: 段のタブを起動する model を、段の持ち主が版で決める手順
 updated: "2026-12-29"
-when_to_use: 今の model の版ではタブの仕事が進まないと分かった時 (model が止まり、別の版に切り替わった時) / 段の model を変える・元に戻す直前
+when_to_use: model が止まり、別の版に切り替わった時 / 段の model を変える直前
 owner: template
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: コードの書き方 (file の設計と、file の中の書き方)
-description: file 1 本に何を入れるか / 部品の分け方 / 名前 / 説明 / コードの形 / folder の木。全エージェント共通、版つき
-updated: "2026-12-14"
+description: file 1 本に何を入れるか / 部品の分け方 / 名前 / 説明 / コードの形 / folder の木
+updated: "2026-12-29"
 version: 4
 when_to_use: code の file を新しく作る・書く・直す直前 / folder を作る・file の置き場を決める直前 / 子のタブや体にコードの仕事を渡す直前
 owner: template

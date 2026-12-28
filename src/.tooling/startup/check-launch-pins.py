@@ -4,6 +4,7 @@
 model_pin: 起動の経路のどこかが版つき id (claude-opus-5) や変種の接尾辞 (opus[1m]) を名指ししていないか。
   見る場所 = launcher の MODEL / shell の設定 file の --model / 各 config dir の settings.json の model
   (= /model が書き戻す。 launcher を通る起動には効かないが、 素の claude はこれで決まる)。
+  段の表 (templates/claude-tiers.json) の名指しは段の持ち主の決めなので、 赤にせず行の末尾に並べる。
 effort_pin: launcher の --effort が何かに上書きされていないか。
   見る場所 = shell の設定 file の CLAUDE_CODE_EFFORT_LEVEL (= 環境変数は --effort に勝つ。 2026-09-28、
   launcher は high を渡し .zshenv の medium が効いていた session で CLAUDE_EFFORT=medium を実測) と、
@@ -70,6 +71,22 @@ def shell_hits(pattern: re.Pattern) -> list[str]:
     return hits
 
 
+def tier_pins() -> list[str]:
+    """段の表 (`templates/claude-tiers.json`) が版を名指しした段 (= 読めない時は空。 起動の script が 1 行言う)。"""
+    try:
+        table = json.loads(read(ROOT / "templates/claude-tiers.json") or "{}")
+    except ValueError:
+        return []
+    if not isinstance(table, dict):
+        return []
+    found = []
+    for key, mark in (("models", ""), ("child_models", " の子")):
+        rows = table.get(key)
+        found += [f"{tier}{mark}={model}" for tier, model in (rows.items() if isinstance(rows, dict) else ())
+                  if isinstance(model, str) and model.startswith("claude-")]
+    return sorted(found)
+
+
 def model_pin(src: str) -> str:
     model, child = launcher_value(src, "MODEL"), launcher_value(src, "CHILD_MODEL")
     if not model or '"--model"' not in src:
@@ -90,7 +107,9 @@ def model_pin(src: str) -> str:
             pinned.append(f"settings({short(path)} = {value})")
     if pinned:
         return f"model_pin: PINNED {', '.join(pinned)} (= 固定要因。 alias 1 語へ直す)"
-    return f"model_pin: ok (launcher={model}{f', child={child}' if child else ''}, alias だけ = 毎回最新へ解決)"
+    tiers = tier_pins()     # 段の持ち主が決めた物なので赤にせず、 忘れられないよう名前と版を出す
+    return (f"model_pin: ok (launcher={model}{f', child={child}' if child else ''}, alias だけ = 毎回最新へ解決)"
+            + (f"; 段の名指し: {', '.join(tiers)}" if tiers else ""))
 
 
 def effort_pin(src: str) -> str:

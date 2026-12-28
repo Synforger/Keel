@@ -57,6 +57,12 @@ expect "子のタブの model も alias なら緑" '^model_pin: ok \(launcher=op
 setup; printf 'CHILD_MODEL = "claude-sonnet-5"\n' >> "${T}/agent/.tooling/lib/claude-launch.py"
 expect "子のタブの model の版名指しも赤" '^model_pin: PINNED launcher\(claude-sonnet-5 = 版を名指し\)'
 
+setup; mkdir -p "${T}/agent/templates"
+printf '{"models": {"normal": "opus", "tiers/widget": "claude-opus-5-5"}, "child_models": {"tiers/widget": "claude-sonnet-5"}}' > "${T}/agent/templates/claude-tiers.json"
+expect "段の表が版を名指しした段は、 緑のまま名前と版が出る" '^model_pin: ok \(launcher=opus.*\); 段の名指し: tiers/widget の子=claude-sonnet-5, tiers/widget=claude-opus-5-5$'
+printf '{not json' > "${T}/agent/templates/claude-tiers.json"
+expect "壊れた段の表では落ちない" '^model_pin: ok \(launcher=opus[^;]*$'
+
 setup; launcher claude-opus-5 high
 expect "launcher の版名指しは赤" '^model_pin: PINNED launcher\(claude-opus-5 = 版を名指し\)'
 

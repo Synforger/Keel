@@ -12,8 +12,7 @@
     (= 許可の窓を出した時刻と、 その呼び出しの会話)。 `passes/` と `asks/` に書く時に、 7 日より前の許可 (会話とタブ) と
     30 分より古い窓の印を消す
   - 許可の窓の前の番人の印: `state/guard/asks/<名前>` (= `hooks/bypass_prompt_gate.py` が読んで消す空の file)
-状態の file が古い時に呼び手が使う今の機械の CPU も、 ここが `ps` で読む。
-読めない・書けない時は、 何も無かった事にして通す (= fail-open)。 機械の CPU は `LOAD_LINE_CPU` で差し替える (= 試験)。
+読めない・書けない時は、 何も無かった事にして通す (= fail-open)。
 試験 = tests/test-load-line.sh、 hook を通す試験 = tests/test-load-gate.sh
 """
 
@@ -23,7 +22,6 @@ import fcntl
 import json
 import os
 import re
-import subprocess
 import time
 import tomllib
 from pathlib import Path
@@ -48,11 +46,6 @@ GATE_DIRECTORY = ("state", "platform", "load-gate")
 GUARD_ASKS = ("state", "guard", "asks")
 NOTES, PASSES, TAB_PASSES, ASKS = "notes", "passes", "passes-tab", "asks"
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
-#: 全部の process の CPU% を 1 行ずつ出す命令
-PROCESS_CPU_COMMAND = ("ps", "-A", "-o", "%cpu=")
-#: `ps` を待つ上限 (= hook は命令の前に走るので、 返らない時は読めなかった物にする)
-PROCESS_CPU_TIMEOUT_SECONDS = 5
-CPU_PERCENT_PER_CORE = 100
 
 
 class LoadLineStore:
@@ -208,28 +201,6 @@ class LoadLineStore:
             return None
 
 
-def current_machine_cpu() -> float | None:
-    """今の機械の CPU = 全部の process の CPU% の和 ÷ 100 (= コア数で数える値。 読めなければ None)。
-    試験は `LOAD_LINE_CPU` で差し替える。"""
-    override = os.environ.get("LOAD_LINE_CPU")
-    if override:
-        try:
-            return float(override)
-        except ValueError:
-            pass
-    try:
-        listed = subprocess.run(PROCESS_CPU_COMMAND, capture_output=True, text=True, check=True,
-                                timeout=PROCESS_CPU_TIMEOUT_SECONDS, env={**os.environ, "LC_ALL": "C"})
-        return sum(float(value) for value in listed.stdout.split()) / CPU_PERCENT_PER_CORE
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-
-
-def machine_cores() -> int:
-    """機械のコア数 (= 読めなければ 1)。"""
-    return os.cpu_count() or 1
-
-
 def current_machine_state() -> str:
     """機械が負荷の線のどこに在るか (= `under`・`narrow`・`stop`)。 hook の負荷の関所と同じ判定で、
     器の外と、 線の設定 (A) か状態 (B) の無い機械は `under` (= 線で止めない)。"""
@@ -239,4 +210,4 @@ def current_machine_state() -> str:
     if snapshot is None or tables is None:
         return STATE_UNDER
     config = LoadLineConfig.from_tables(tables)
-    return machine_state(snapshot, time.time(), config, cpu_reader=current_machine_cpu, cores=machine_cores()).state
+    return machine_state(snapshot, time.time(), config)

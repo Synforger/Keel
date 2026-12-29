@@ -6,8 +6,8 @@ script 1 本ずつの流し方は、 取り込みが昔 shell の繰り返しで
   - `GIT_*` と、 タブの変数 (`AGENT_CHILD` `AGENT_TIER` `PWA_SID` `PWA_NOTE` `PWA_PORT` `PWA_FAVORITES`) を外す
     (= 受け継ぐと、 作り物の repo でなく本物の repo に書き、 子のタブの振る舞いで赤になる)
   - stdin は /dev/null、 出力は捨てる (= 赤の理由は、 名指された script を自分で流して読む)
-並列の数は CPU の数 (`--jobs` で下げられる)。 機械の負荷の線 (`load_line_store.current_machine_state`) が narrow か stop の
-間は 1 本ずつ流す (= 線の上の機械に、 試験を重ねない)。
+並列の数は CPU の数 (`--jobs` で下げられる)。 機械の負荷の線 (`load_line_store.current_machine_state`) が narrow の間は
+CPU の数の半分 (下限 1)、 stop の間は 1 本ずつ流す (= メモリの圧が線の上の機械に、 試験を重ねない)。
 時間の枠 (`--budget <秒>`) を渡すと、 枠を越えても終わらない script は止め (= process の組ごと)、 まだ始めていない script は
 始めずに「持ち越し」にする。 持ち越しは赤ではない (= 流し切れなかっただけ。 呼び手が別の場で流す)。
 出力は、 赤の script ごとに `  FAIL <root からの path> (run it to see why)` の 1 行、 持ち越しの script ごとに
@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from load_line import STATE_UNDER
+from load_line import STATE_NARROW, STATE_STOP, STATE_UNDER
 from load_line_store import current_machine_state
 
 #: 試験に渡さない環境変数の名前 (= `GIT_*` は `GIT_VARIABLE` で別に外す)
@@ -39,8 +39,10 @@ HIDDEN_VARIABLES = ("AGENT_CHILD", "AGENT_TIER", "PWA_SID", "PWA_NOTE", "PWA_POR
 GIT_VARIABLE = re.compile(r"^GIT_[A-Z_]*$")
 #: 終了コードに載せられる赤の数の上限 (= 256 で 0 に戻らない)
 EXIT_CODE_MAX = 255
-#: 線の上 (narrow・stop) の機械で流す並列の数
+#: stop の機械で流す並列の数 (= 並列の下限でもある)
 SERIAL_WORKERS = 1
+#: narrow の機械で流す並列は、 CPU の数をこれで割った数まで
+NARROW_CORE_DIVISOR = 2
 #: 止める合図 (SIGTERM) の後、 落とす (SIGKILL) までの猶予の秒
 STOP_GRACE_SECONDS = 2.0
 
@@ -93,9 +95,12 @@ class ParallelTestRunner:
             return script
 
     def _worker_count(self, script_count: int) -> int:
-        if self.machine_state != STATE_UNDER:
+        if self.machine_state == STATE_STOP:
             return SERIAL_WORKERS
-        return max(SERIAL_WORKERS, min(self.jobs, script_count))
+        limit = self.jobs
+        if self.machine_state == STATE_NARROW:
+            limit = min(limit, (os.cpu_count() or 1) // NARROW_CORE_DIVISOR)
+        return max(SERIAL_WORKERS, min(limit, script_count))
 
     @staticmethod
     def _environment() -> dict[str, str]:

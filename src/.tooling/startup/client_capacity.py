@@ -3,9 +3,10 @@
 startup-status.sh の `step_client_capacity` が呼ぶ。出すのは次の 3 行:
   - same_login: 同じログインに入った口座の組。組が在れば WARN (= 使用量は 1 口座分で、逃がしても得が無い)
   - compacted_first: 直近 7 日に、入れ替えの設定を持つタブで入れ替えより先に自動の要約が走った件数
-  - load: 機械の部分 (`machine_load`。`machine` は機械の名前) の負荷の線の state と値。線の上 (narrow・stop) か、設定の
-    `age_minutes` を超えて走るタブの重い束が在れば WARN (= 束のタブの id を並べ、命令の頭はこのタブの束だけに出す)。`age_minutes` は器の設定の file (A)
-    の値で、無ければ既定。state が `unknown` (= 見張りが新しい状態の file を書いていない) なら、その理由の UNKNOWN に値を続ける。
+  - load: 機械の部分 (`machine_load`。`machine` は機械の名前) の負荷の線の state と値。state が `stop` の時だけ WARN で、上位の束と
+    設定の `age_minutes` を超えて走るタブの重い束を名指す (= 束のタブの id を並べ、命令の頭はこのタブの束だけに出す)。`under` と `narrow` は
+    状態と値だけ。`age_minutes` は器の設定の file (A) の値で、無ければ既定。state が `unknown` (= 見張りが新しい状態の file を書いていない)
+    なら、その理由の UNKNOWN に値を続け、長い束が在れば名指す。
     末尾に、通す口 (= 操作者の許可の窓) で通し始めた直近 7 日の数 `passes7d=<数>` (読めなければ `?`)
 口が答えない・JSON が読めない・鍵が無い (= 古い client) 時は、その行を `UNKNOWN (<理由>)` にする (= clean とは言わない)。
 `tabs` の命令が無い機械 (= client の外) では何も出さない。
@@ -27,14 +28,14 @@ from typing import Any
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
 from client_tabs import client_tabs  # noqa: E402
-from load_line import PASS_RECORD_DAYS, SECONDS_PER_DAY, STATE_UNDER, STATES, LoadLineConfig  # noqa: E402
+from load_line import PASS_RECORD_DAYS, SECONDS_PER_DAY, STATE_STOP, STATES, LoadLineConfig  # noqa: E402
 from load_line_store import LoadLineStore  # noqa: E402
 
 CAPACITY_TIMEOUT_SECONDS = 15
 MINUTE_PREFIX_LENGTH = len("2026-12-06T10:00")
 SAME_LOGIN_NOTE = "one login; the usage is one account's, a fallback gains nothing"
 SECONDS_PER_MINUTE = 60
-#: 線の上の時に名指す束の数
+#: stop の時に名指す束の数
 LOAD_TOP_COUNT = 3
 BUNDLE_COMMAND_CHARACTERS = 60
 LINE_NAMES = ("same_login", "compacted_first", "load")
@@ -94,8 +95,8 @@ def bundle_text(bundle: dict, own_tab: str | None) -> str:
 
 
 def load_line(capacity: dict[str, Any], config: LoadLineConfig, passes: str, own_tab: str | None = None) -> str:
-    """`machine_load` の鍵から 1 行を作る。線の上なら上位の束、 age_minutes を超えたタブの束が在ればその束を WARN で名指す。
-    state が `unknown` なら見張りが書いていない理由の UNKNOWN に値を続け、 鍵が無い・知らない state なら古い client の UNKNOWN。
+    """`machine_load` の鍵から 1 行を作る。stop なら WARN で、 上位の束と age_minutes を超えたタブの束を名指す。
+    state が `unknown` なら見張りが書いていない理由の UNKNOWN に値と長い束を続け、 鍵が無い・知らない state なら古い client の UNKNOWN。
     passes は末尾に付ける通す口の数の欄 (= `passes7d=<数>`)。"""
     machine = capacity.get(MACHINE_LOAD_KEY)
     state = machine.get("state") if isinstance(machine, dict) else None
@@ -111,12 +112,13 @@ def load_line(capacity: dict[str, Any], config: LoadLineConfig, passes: str, own
     long = [bundle for bundle in top if not bundle.get("outside")
             and isinstance(bundle.get("age_seconds"), (int, float)) and bundle["age_seconds"] > long_seconds]
     parts = []
-    if state not in (STATE_UNDER, STATE_UNKNOWN):
+    if state == STATE_STOP:
         parts.append("top: " + ", ".join(bundle_text(bundle, own_tab) for bundle in top[:LOAD_TOP_COUNT]) if top else "top: none")
-    parts += parts_for_long(long, config, own_tab)
+    if state in (STATE_STOP, STATE_UNKNOWN):
+        parts += parts_for_long(long, config, own_tab)
     if state == STATE_UNKNOWN:
         head = f"load: UNKNOWN (the load watch wrote no fresh state) {values}"
-    elif parts:
+    elif state == STATE_STOP:
         head = f"load: WARN {state} {values}"
     else:
         head = f"load: {state} {values}"

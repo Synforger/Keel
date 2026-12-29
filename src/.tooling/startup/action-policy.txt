@@ -211,11 +211,11 @@
     is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks
     with 'tabs deck ask'
 
-@ load: | ^load: WARN (stop|narrow) | state
-  - load WARN stop / narrow -> the machine is over its load line now. Say it in the briefing with the top bundles the
-    line names. The Bash hook stops new tests and builds while it lasts (narrow lets one through when no tab runs a
-    heavy bundle), so start reading and writing work first, not a test or a build. A tab named among the top bundles
-    decides now, in this session, whether to stop its bundle, lower its parallel or write why it goes on
+@ load: | ^load: WARN stop | state
+  - load WARN stop -> the machine's memory pressure is over its load line now. Say it in the briefing with the top
+    bundles the line names. The Bash hook stops new tests and builds while it lasts, so start reading and writing work
+    first, not a test or a build. A tab named among the top bundles decides now, in this session, whether to stop its
+    bundle, lower its parallel or write why it goes on
 
 @ load: | long>
   - load long>Nm -> a heavy bundle of a tab has run longer than the line's age. The tab named on the line (and its
@@ -225,8 +225,7 @@
 @ load: | ^load: UNKNOWN \(the load watch
   - load UNKNOWN (the load watch wrote no fresh state) -> the client's load watch has not written the machine's state
     within its stale minutes (it stalled, or it is not running). The values on the line are measured now. While it
-    lasts the Bash hook does not stop on the watch's state: with an old state file it stops a test or a build only
-    when the machine's own one-minute load is over the line, and with no state file it stops nothing. Say so in the
+    lasts the Bash hook stops no test or build (an old or missing state file is read as under the line). Say so in the
     briefing, read the values yourself before a test or a build, and tell the client's tab
     when it does not come back
 

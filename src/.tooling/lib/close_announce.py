@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """自分の締めを予告する文と、 締めに入った跡を、 会話の記録の行から見分ける判定の部品。 file にも状態にも触らない。
 
-`hooks/close_announce_gate.py` が呼ぶ。 試験は tests/test-close-announce-gate.sh。
+`hooks/close_announce_gate.py` と `hooks/ready_units_gate.py` が呼ぶ。 試験は tests/test-close-announce-gate.sh。
 - 予告の文: 自分が今より後に締めると言い切る形。 条件の形 (たら・れば・時は)・疑問・過去と済・否定・ほかのタブが主語の文・「」と code の中は数えない。 迷う物は当てない側に倒す
 - 跡: skill `session-end` の呼び出し・その SKILL.md の Read・`tabs rollover` と `.tooling/session-end/` の script を打つ Bash・journal か `log.md` への書き込み
 """
@@ -75,22 +75,25 @@ def is_turn_start(row: dict) -> bool:
     return any(isinstance(block, dict) and block.get("type") == "text" for block in content or [])
 
 
-def is_closing_call(block: dict) -> bool:
-    """締めに入った跡の道具の呼び出し。"""
+def is_closing_step(block: dict) -> bool:
+    """締めの手順だけが打つ道具の呼び出し (= skill `session-end`・その SKILL.md の Read・締めの命令)。"""
     name, call = block.get("name"), block.get("input") or {}
-    path = str(call.get("file_path") or call.get("notebook_path") or "")
     if name == "Skill":
         return str(call.get("skill") or "").split(":")[-1] == SESSION_END_SKILL
     if name == "Read":
-        return bool(SESSION_END_READ.search(path))
+        return bool(SESSION_END_READ.search(str(call.get("file_path") or "")))
+    return name == "Bash" and bool(CLOSING_BASH.search(str(call.get("command") or "")))
+
+
+def is_closing_call(block: dict) -> bool:
+    """締めに入った跡の道具の呼び出し。 締めの手順だけが打つ物と、 普段の仕事でも打つ journal か `log.md` への書き込み。"""
+    if is_closing_step(block):
+        return True
+    name, call = block.get("name"), block.get("input") or {}
     if name in WRITE_TOOLS:
-        return bool(JOURNAL_PATH.search(path))
-    if name == "Bash":
-        command = str(call.get("command") or "")
-        if CLOSING_BASH.search(command):
-            return True
-        return bool(JOURNAL_IN_COMMAND.search(command) and WRITING_BASH.search(command))
-    return False
+        return bool(JOURNAL_PATH.search(str(call.get("file_path") or call.get("notebook_path") or "")))
+    command = str(call.get("command") or "") if name == "Bash" else ""
+    return bool(JOURNAL_IN_COMMAND.search(command) and WRITING_BASH.search(command))
 
 
 def last_text(rows: list[dict]) -> str:

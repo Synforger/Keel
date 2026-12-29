@@ -23,7 +23,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from client_tabs import client_tabs  # noqa: E402
 
-STAYS_TIMEOUT_SECONDS = 15
+# 静かな時の実測は 0.4 秒で、 CPU が埋まっている時は 15 秒を超える。 呼ぶのは常駐の測りだけで人は待たないので、
+# 測り全体の締め切り (resident-checks.sh の 240 秒) の内で長く待つ
+STAYS_TIMEOUT_SECONDS = 90
 
 
 def unknown(reason: str) -> str:
@@ -46,7 +48,7 @@ def read_stays(tabs: str) -> dict[str, list]:
             [tabs, "ticket", "stays", "--json"], capture_output=True, text=True, timeout=STAYS_TIMEOUT_SECONDS
         )
     except subprocess.TimeoutExpired as exc:
-        raise ValueError(f"the backend did not answer in {STAYS_TIMEOUT_SECONDS} s") from exc
+        raise ValueError(f"tabs ticket stays did not answer in {STAYS_TIMEOUT_SECONDS} s") from exc
     except OSError as exc:
         raise ValueError(f"tabs could not run: {type(exc).__name__}") from exc
     if done.returncode != 0:

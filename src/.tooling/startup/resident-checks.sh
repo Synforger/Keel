@@ -14,6 +14,8 @@ set -uo pipefail
 # 器の打ち切り (manifest の resident_checks.py の TIMEOUT_S = 300 秒) の前に、 手を止めて出力を書く余裕を残した秒
 RESIDENT_DEADLINE_S="${RESIDENT_DEADLINE_S:-240}"
 export STEP_DEADLINE_S="${RESIDENT_DEADLINE_S}"
+# CPU が埋まっている時は `tabs capacity` が起動の時の上限 15 秒を超え、 UNKNOWN が次の測りまで残る。 ここは人が待たないので長く待つ
+export CLIENT_CAPACITY_TIMEOUT_SEC="${CLIENT_CAPACITY_TIMEOUT_SEC:-90}"
 # 器の更新の plist の PATH には `tabs` の置き場 (= ~/.local/bin) が無いので、 client の命令を呼ぶ手 (same_login) のために足す
 export PATH="$HOME/.local/bin:$PATH"
 

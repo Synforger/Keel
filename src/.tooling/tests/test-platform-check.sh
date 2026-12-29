@@ -61,7 +61,7 @@ mkdir -p "$(dirname "${FAKE}")"
 printf '#!/bin/bash\nexec sleep 60\n' > "${FAKE}"
 chmod +x "${FAKE}"
 start=${SECONDS}
-# 20 秒の上限を待たないよう、 読み込んだ後に上限だけ 1 秒へ差し替えて main を呼ぶ
+# 本物の上限を待たないよう、 読み込んだ後に上限だけ 1 秒へ差し替えて main を呼ぶ
 out="$(AGENT_PLATFORM_ROOT="${ROOT}" python3 - "${CHECK}" <<'EOF'
 import runpy, sys
 module = runpy.run_path(sys.argv[1], run_name="not_main")

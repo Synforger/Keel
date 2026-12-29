@@ -15,6 +15,7 @@ startup-status.sh の `step_client_capacity` が呼ぶ。出すのは次の 3 �
 名指した行だけを出せる。 名前の無い呼びは 3 行とも出す。
 
   python3 .tooling/startup/client_capacity.py [--only <行の名前>...]
+環境変数 `CLIENT_CAPACITY_TIMEOUT_SEC` は答えを待つ秒 (既定 15)。
 試験は環境変数 `CLIENT_CAPACITY_JSON` に答えの file を渡す (= あれば `tabs` を呼ばずにその中身を読む)。
 """
 
@@ -31,7 +32,8 @@ from client_tabs import client_tabs  # noqa: E402
 from load_line import PASS_RECORD_DAYS, SECONDS_PER_DAY, STATE_STOP, STATES, LoadLineConfig  # noqa: E402
 from load_line_store import LoadLineStore  # noqa: E402
 
-CAPACITY_TIMEOUT_SECONDS = 15
+#: 答えを待つ秒。起動はタブが待つので短く、人の待たない常駐の測りは resident-checks.sh が長い値を渡す
+CAPACITY_TIMEOUT_SECONDS = int(os.environ.get("CLIENT_CAPACITY_TIMEOUT_SEC") or 15)
 MINUTE_PREFIX_LENGTH = len("2026-12-06T10:00")
 SAME_LOGIN_NOTE = "one login; the usage is one account's, a fallback gains nothing"
 SECONDS_PER_MINUTE = 60

@@ -24,7 +24,7 @@ from shell_segments import segments, without_text
 STOP_SIGNS = re.compile("[?？]|何もせず|何もしないで|保留|待って(?![まるいたかん])|声をかけるまで待|(?:まず|先に)は?答え|答え(?:て|ろ)?まず|答えを(?:まず|先に)")
 # URL の中の ? はクエリで問いではないので、 判定の前に URL を落とす。 末尾の ? はクエリでないので残し、 空白なしで続く日本語は URL に含めない
 URL = re.compile(r"https?://[!-~]*(?<!\?)")
-PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content>", re.DOTALL)
+PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content[^>\n]*>", re.DOTALL)
 PASTED_TAG = re.compile(r"</?pasted_content[^>\n]*>\n?")
 
 WRITING_TOOLS = frozenset({

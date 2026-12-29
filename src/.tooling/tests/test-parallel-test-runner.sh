@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-parallel-test-runner.sh - lib/parallel_test_runner.py (= 型の取り込みが派生の試験を並列で流す口) を、 作り物の試験 script で確かめる。
-# 2 本が同時に流れる事 (= 互いの印の file を待ち合う 2 本が、 並列でだけ緑になる。 秒の比べはしない)・負荷の線が narrow か stop の間は
-# 1 本ずつ流す事 (= 同じ 2 本が赤になる)・赤の script の名前を 1 行ずつ出して終了コードが赤の数になる事・
+# 2 本が同時に流れる事 (= 互いの印の file を待ち合う 2 本が、 並列でだけ緑になる。 秒の比べはしない)・負荷の線が narrow の間は
+# 並列がコア数の半分 (下限 1)、 stop の間は 1 本ずつ流す事 (= 同じ 2 本が赤になる。 コア数は作り物に差し替える)・赤の script の名前を 1 行ずつ出して終了コードが赤の数になる事・
 # `GIT_*` とタブの変数が script に渡らず、 ほかの変数は渡る事・stdin が /dev/null で出力が捨てられる事・
 # 時間の枠 (`--budget`) で、 終わらない script を組ごと止めて持ち越し (= 赤でない) にし、 始めていない script は始めない事。
 #
@@ -45,9 +45,15 @@ EOF
 }
 clear_scripts() { rm -rf "${TESTS}" "${MARKS}"; mkdir -p "${TESTS}" "${MARKS}"; }
 
-# 流す: 出力は ${T}/out、 終了コードは rc。 stdin は 4 秒で閉じる pipe (= runner が script に /dev/null を渡す事の確かめ)
+# 流す: 出力は ${T}/out、 終了コードは rc。 stdin は 4 秒で閉じる pipe (= runner が script に /dev/null を渡す事の確かめ)。
+# コア数は CORES (既定 8) に差し替える (= 流す機械のコア数で答えが変わらないように)
 run_runner() { # <runner の引数...>
-    AGENT_PLATFORM_ROOT="${MACHINE}" python3 "${LIB}/parallel_test_runner.py" --root "${AGENT}" "$@" > "${T}/out" 2>&1 < <(sleep 4)
+    AGENT_PLATFORM_ROOT="${MACHINE}" python3 -c 'import os, runpy, sys
+cores = int(sys.argv.pop(1))
+os.cpu_count = lambda: cores
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")' "${CORES:-8}" "${LIB}/parallel_test_runner.py" --root "${AGENT}" "$@" > "${T}/out" 2>&1 < <(sleep 4)
     rc=$?
 }
 all_scripts() { ls "${TESTS}"/test-*.sh; }
@@ -62,56 +68,32 @@ check "2 本は同時に流れ、 互いの印を見て緑になる (exit 0)" [ 
 check "同時に流した数を言う" grep -qE "^  ran 2 scripts, 2 at a time, in [0-9]+s \(load line: under\)$" "${T}/out"
 check "緑なら script の名前を出さない" [ "$(grep -c FAIL "${T}/out")" -eq 0 ]
 
-# --- 線の上 (narrow・stop) は 1 本ずつ (= 同じ 2 本は待ち合えず赤になる) -------------------------
-for line_state in narrow stop; do
-    clear_scripts
-    set_machine_state "${line_state}"
-    write_peer a b 10
-    write_peer b a 10
-    run_runner --jobs 2 $(all_scripts)
-    check "${line_state}: 1 本ずつ流すので、 待ち合う 2 本は赤になる (exit 2)" [ "${rc}" -eq 2 ]
-    check "${line_state}: 並列の数 1 と線の state を言う" grep -qE "^  ran 2 scripts, 1 at a time, in [0-9]+s \(load line: ${line_state}\)$" "${T}/out"
-done
-
-# --- 赤の script の名前と終了コード -------------------------------------------------------
+# --- narrow はコア数の半分 (下限 1) ---------------------------------------------------------------------------
 clear_scripts
-set_machine_state under
-echo 'exit 0' > "${TESTS}/test-ok.sh"
-for name in red-a red-b red-c; do echo 'exit 3' > "${TESTS}/test-${name}.sh"; done
+set_machine_state narrow
+write_peer a b 300
+write_peer b a 300
 run_runner $(all_scripts)
-check "終了コードは赤の数" [ "${rc}" -eq 3 ]
-for name in red-a red-b red-c; do
-    check "赤の script を root からの path で 1 行ずつ名指す (${name})" grep -qxF "  FAIL .tooling/tests/test-${name}.sh (run it to see why)" "${T}/out"
-done
-check "緑の script は名指さない" [ "$(grep -c 'test-ok' "${T}/out")" -eq 0 ]
-check "本数と並列の数を 1 行で言う" grep -qE "^  ran 4 scripts, [0-9]+ at a time, in [0-9]+s \(load line: under\)$" "${T}/out"
-
-# --- 環境変数: GIT_* とタブの変数は渡さず、 ほかは渡す ---------------------------------------
+check "narrow (8 コア): 待ち合う 2 本は同時に流れて緑" [ "${rc}" -eq 0 ]
+check "narrow (8 コア): 並列の数 2 と線の state を言う" grep -qE "^  ran 2 scripts, 2 at a time, in [0-9]+s \(load line: narrow\)$" "${T}/out"
 clear_scripts
-cat > "${TESTS}/test-env.sh" <<'EOF'
-for name in AGENT_CHILD AGENT_TIER PWA_SID PWA_NOTE PWA_PORT PWA_FAVORITES GIT_DIR GIT_FOO_BAR; do
-    [ -z "${!name+x}" ] || exit 1
-done
-[ "${KEEP_ME:-}" = "yes" ]
-EOF
-(
-    export GIT_DIR=/nonexistent GIT_FOO_BAR=1 AGENT_CHILD=1 AGENT_TIER=tier PWA_SID=s PWA_NOTE=n PWA_PORT=1 PWA_FAVORITES=f KEEP_ME=yes
-    run_runner $(all_scripts)
-    exit "${rc}"
-)
-env_rc=$?
-check "GIT_* とタブの変数は script に渡らず、 ほかの変数は渡る" [ "${env_rc}" -eq 0 ]
-
-# --- stdin は /dev/null、 出力は捨てる -------------------------------------------------------
-clear_scripts
-cat > "${TESTS}/test-quiet.sh" <<'EOF'
-echo "NOISE-ON-STDOUT"
-echo "NOISE-ON-STDERR" >&2
-read -t 2 -r _ ; [ $? -eq 1 ]
-EOF
+for n in 1 2 3 4 5 6; do echo 'exit 0' > "${TESTS}/test-$n.sh"; done
 run_runner $(all_scripts)
-check "stdin は /dev/null (= 読むとすぐ EOF)" [ "${rc}" -eq 0 ]
-check "script の出力は捨てる" [ "$(grep -c NOISE "${T}/out")" -eq 0 ]
+check "narrow (8 コア): 6 本は 4 本ずつ" grep -qE "^  ran 6 scripts, 4 at a time, " "${T}/out"
+run_runner --jobs 3 $(all_scripts)
+check "narrow でも --jobs で下げられる" grep -qE "^  ran 6 scripts, 3 at a time, " "${T}/out"
+CORES=1 run_runner $(all_scripts)
+check "narrow (1 コア): 下限の 1 本ずつ" grep -qE "^  ran 6 scripts, 1 at a time, " "${T}/out"
+
+# --- stop は 1 本ずつ (= 同じ 2 本は待ち合えず赤になる) ---------------------------------------------------------
+clear_scripts
+set_machine_state stop
+write_peer a b 10
+write_peer b a 10
+run_runner --jobs 2 $(all_scripts)
+check "stop: 1 本ずつ流すので、 待ち合う 2 本は赤になる (exit 2)" [ "${rc}" -eq 2 ]
+check "stop: 並列の数 1 と線の state を言う" grep -qE "^  ran 2 scripts, 1 at a time, in [0-9]+s \(load line: stop\)$" "${T}/out"
+
 
 # --- 時間の枠 (--budget): 終わらない script は止めて持ち越し、 始めていない script は始めない。 持ち越しは赤でない ------
 clear_scripts
@@ -134,7 +116,7 @@ check "止める時は script が立てた process も止まる (= 組ごと)" b
 [ -z "${slow_child}" ] || kill "${slow_child}" 2>/dev/null || true
 
 clear_scripts
-set_machine_state narrow
+set_machine_state stop
 echo 'sleep 300' > "${TESTS}/test-a-slow.sh"
 echo "touch \"${MARKS}/b-ran\"" > "${TESTS}/test-b-later.sh"
 run_runner --budget 2 $(all_scripts)

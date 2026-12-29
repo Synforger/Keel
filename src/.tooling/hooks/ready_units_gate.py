@@ -2,14 +2,14 @@
 """Stop hook: stops a turn once when it closes while a unit of an in-progress plan of this tab's tier can be started.
 
 Called by the Stop of `templates/claude-parent.json`. The judgement is `lib/ready_units.py`; this file reads the payload,
-the plans (`plans/*.md` and `work/*/*.md` of the tier of `AGENT_TIER`, `normal` being the root), the conversation record and the mark of
-what was already said, and wraps the stop as `{"decision": "block", "reason": ...}`.
+the plans (`plans/*.md` and `work/*/*.md` of the tier of `AGENT_TIER`, `normal` being the root), the conversation record
+and the mark of what was already said, and wraps the stop as `{"decision": "block", "reason": ...}`.
 
 Silent when: `stop_hook_active` is true, the tab is a child (`AGENT_CHILD=1`), no unit can be started (the record is not
 opened then), an utterance of the operator in the turn (the one that opened it or one typed while working) asks or says
-to stop (the words of `lib/answer_only.py`), the turn holds the client's closing request or a trace of having entered the
-close (`lib/close_announce.py`), the same set of units was said in this conversation within 30 minutes, or anything cannot
-be read or written (fail-open).
+to stop (the words of `lib/answer_only.py`), the turn holds the client's closing request or a step of the close
+(`is_closing_step` of `lib/close_announce.py`), the same set of units was said in this conversation within 30 minutes, or
+anything cannot be read or written (fail-open).
 
 The marks are `<session>.json` under `$READY_UNITS_STATE_DIR`, else `$AGENT_PLATFORM_ROOT/state/ready-units/`, else
 `~/.local/state/agent-ready-units/`.
@@ -29,7 +29,7 @@ TOOLING = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TOOLING / "hooks"), str(TOOLING / "lib")]
 
 from answer_only import answer_only_words  # noqa: E402
-from close_announce import content_blocks, is_closing_call, is_turn_start  # noqa: E402
+from close_announce import content_blocks, is_closing_step, is_turn_start  # noqa: E402
 from close_announce_gate import current_turn, is_opener  # noqa: E402
 from operator_words import utterance_text  # noqa: E402
 from ready_units import (CLOSE_REQUEST, REPEAT_SECONDS, ReadyUnit, block_reason, is_recently_said,  # noqa: E402
@@ -94,8 +94,9 @@ def asks_for_answer_only(row: dict) -> bool:
 
 
 def has_entered_close(rows: list[dict]) -> bool:
-    """Whether a tool call of the turn is a trace of the close (the skill, the rollover, the journal)."""
-    return any(is_closing_call(block)
+    """Whether a tool call of the turn is a step of the close alone (the skill, the rollover).
+    A write to the journal or a `log.md` is not one: a turn at work writes them too."""
+    return any(is_closing_step(block)
                for row in rows if row.get("type") == "assistant"
                for block in content_blocks(row) if isinstance(block, dict) and block.get("type") == "tool_use")
 

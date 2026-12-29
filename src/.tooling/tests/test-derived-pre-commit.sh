@@ -113,6 +113,14 @@ check "it names the file and the line" has "docs-check: rules/always.md:6"
 check "and the reason" has "主文が否定形"
 git -C "${R}" reset -q
 
+# a small plan lives in a folder right under work/: its table of units is checked as one under plans/ is
+mkdir -p "${R}/work/12-small"
+printf -- '---\ntitle: small\ndescription: a plan\nstatus: in-progress\n---\n\n| 単位 | 中身 |\n|---|---|\n| U1 | first |\n' > "${R}/work/12-small/plan.md"
+hook work/12-small/plan.md
+check "an in-progress plan under work without the column 状態 stops the commit" [ $? -ne 0 ]
+check "it names the file and the line of the table" has "docs-check: work/12-small/plan.md:7"
+git -C "${R}" reset -q
+
 # the reds above are still in the tree: a commit that names other files is not stopped by them
 hook good.md
 check "a red md the commit does not name does not stop it" [ $? -eq 0 ]

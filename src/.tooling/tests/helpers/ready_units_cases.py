@@ -227,10 +227,13 @@ def silences(cases: Cases) -> None:
                 [user("進めて"), typed_while_working(f"{NOTICE}\n<agent-message from=\"AP\">\nどう？\n</agent-message>"),
                  said("済")])
     for case, call in [("the skill session-end", tool("Skill", skill="session-end")),
-                       ("a tabs rollover", tool("Bash", command="tabs rollover wait")),
-                       ("a write to the journal", tool("Write", file_path="/a/journal/2026-01-02/session-01.md"))]:
+                       ("a tabs rollover", tool("Bash", command="tabs rollover wait"))]:
         cases.fresh(f"a turn that entered the close by {case} is silent", "pass",
                     [user("締めよう"), call, result(), said("締めました")])
+    for case, call in [("the journal", tool("Write", file_path="/a/journal/2026-01-02/session-01.md")),
+                       ("a log.md", tool("Edit", file_path="/a/work/12-x/log.md"))]:
+        cases.fresh(f"a turn that wrote {case} without entering the close stops", "block",
+                    [user("進めて"), call, result(), said("済")])
     cases.fresh("the close of an earlier turn does not count", "block",
                 [user("締めよう"), tool("Skill", skill="session-end"), result(), said("済"), *ordinary])
     close = '<session-rollover phase="close">\nused=50\n</session-rollover>'

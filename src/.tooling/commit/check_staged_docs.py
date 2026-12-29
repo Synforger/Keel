@@ -28,7 +28,7 @@ LINE_SUFFIX = re.compile(r":\d+$")
 RULE_TEXT = re.compile(r"(^|/)(CLAUDE|always|profile)\.md$|(^|/)\.claude/skills/")
 RULE_REFERENCE_SOURCE = re.compile(r"(^|/)(CLAUDE|vision|profile|always|_README|SKILL)\.md$")
 VISION = re.compile(r"(^|/)vision\.md$")
-PLANS = re.compile(r"(^|/)plans/")
+PLANS_OR_WORK = re.compile(r"(^|/)(plans|work)/")
 PLANS_OR_RESEARCH = re.compile(r"(^|/)(plans|research)/")
 
 
@@ -46,7 +46,7 @@ CHECKS = (
     Check("check-equals-asides.py", RULE_TEXT),
     Check("check-vision-shape.py", VISION, (".",)),
     Check("check-rule-references.py", RULE_REFERENCE_SOURCE),
-    Check("check-unit-body.py", PLANS, (".",)),
+    Check("check-unit-body.py", PLANS_OR_WORK, (".",)),
     Check("check-bare-files.py", PLANS_OR_RESEARCH, (".",)),
 )
 

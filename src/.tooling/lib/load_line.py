@@ -2,7 +2,7 @@
 """機械の負荷の線の判定 (= file・状態・外の命令に触らない計算)。
 
 呼ぶのは `hooks/test_time_gate.py` (= Bash と Monitor の前に、 stop で新しい重い流しを止め、 narrow で包む手を言う段)・
-`work/merge_full_run.py` (= merge の後の全部の流しを、 線の下まで待たせる)・`startup/client_capacity.py` (= 起動の検査の
+`work/merge_full_run.py` (= merge の後の全部の流しを、 stop の間は待たせる)・`startup/client_capacity.py` (= 起動の検査の
 `load:` の行)。 読み書きは `load_line_store.py`。 線の state の決め方 (`machine_state`) は、 hook と merge の後の流しが同じ物を呼ぶ。
 3 つの file の形 (設定の A・状態の B・止めた記録の C) は、 器の負荷の線の約束が真値で、 ここはそれを読むだけ:
   - A の表 (`[line]`・`[bundles]`・`[hook]`) から `LoadLineConfig` を作る (= 無い値は約束の既定)

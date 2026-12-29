@@ -119,7 +119,7 @@ out="$(python3 "${RUN}" run --repo o/r --commit 01234567890123456789012345678901
 check "commit を出せなければ unknown と理由: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"unknown"' ] && [[ "$(field "$(last_run)" reason)" == *"could not check out"* ]]; echo $?)"
 check "commit の有無の当ては log に fatal の行を残さない: ${out}" "$([[ "${out}" != *"Not a valid object name"* ]]; echo $?)"
 
-# --- 負荷の線: 器の状態の file (B) と設定の file (A) を置き、 線の上では待ち、 上限を過ぎたら流さない ---
+# --- 負荷の線: 器の状態の file (B) と設定の file (A) を置き、 stop の間は待ち、 上限を過ぎたら流さない (narrow は待たない) ---
 LOAD_SNAPSHOT="${AGENT_PLATFORM_ROOT}/state/platform/load-line.json"
 mkdir -p "${AGENT_PLATFORM_ROOT}/manifest" "${AGENT_PLATFORM_ROOT}/state/platform"
 printf '[line]\npressure_stop = 4\n[hook]\nstale_minutes = 3\n' > "${AGENT_PLATFORM_ROOT}/manifest/load-line.toml"
@@ -142,6 +142,11 @@ printf '#!/bin/sh\ncase "$*" in *%%cpu=*) echo 99999.0 ;; *) exec /bin/ps "$@" ;
 chmod +x "${WORK}/busy-ps/ps"
 PATH="${WORK}/busy-ps:${PATH}" MERGE_FULL_RUN_WAIT_SEC=0 full_run
 check "(b) B が古ければ線の下として流す (= B が stop でも、 ps の CPU が高くても): $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+forget_trees
+
+load_state narrow; : > "${FAKE_TASK_LOG}"
+MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(b) narrow なら待たずに流して green: $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
 forget_trees
 
 load_state under; : > "${FAKE_TASK_LOG}"

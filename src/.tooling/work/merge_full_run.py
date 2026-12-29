@@ -24,9 +24,9 @@ merge のたびに全部の試験は流さない。 merge の前は差分から�
                  2. 同じ木は流さない: merge-runs.jsonl に同じ repo で同じ木 (= commit の `^{tree}`) の green か red の行があれば
                     流さない。 版を出す時の昇格と back-merge のように、 commit が違っても中身が同じなら答えは同じだからだ。
                     赤の流し直しは原因を決めてからにする。 unknown の行は数えない
-                 3. 負荷の線の下まで待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が under に
-                    なるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ。 見るたびに 2 の当てもやり直し、
-                    待つ間に記録された同じ木の結果で飛ばす。 MERGE_FULL_RUN_WAIT_SEC を過ぎても線の上なら流さない。
+                 3. 負荷の線が `stop` の間は待つ: 線の state (= Bash の hook の負荷の関所と同じ `load_line.machine_state`) が stop で
+                    なくなるまで、 MERGE_FULL_RUN_POLL_SEC ごとに見て待つ (= `under` と `narrow` は待たずに流す)。 見るたびに 2 の
+                    当てもやり直し、 待つ間に記録された同じ木の結果で飛ばす。 MERGE_FULL_RUN_WAIT_SEC を過ぎても stop なら流さない。
                     器の外 (= AGENT_PLATFORM_ROOT が無い) と、 線の設定 (A) か状態 (B) の無い機械では待たない
   record       この道具の外で流した全部の試験 (= repo の版を出す流しなど) の結果を、 その commit の木の行として merge-runs.jsonl に
                1 行足す。 `--source` は行の `source` に残る、 流した物の短い名前。 後の同じ木の `run` は関所の 2 で流れない。
@@ -55,7 +55,7 @@ public の repo は、 Actions の push の後は差分だけなので、 型の
 負荷の線の読みは `lib/load_line_store.py`、 判定は `lib/load_line.py`。
 
 調整する環境変数: MERGE_FULL_RUN_TASK は `task` の代わりに呼ぶ命令、 MERGE_FULL_RUN_TIMEOUT は流しの上限の秒 (既定 3600)、
-MERGE_FULL_RUN_POLL_SEC は線の上で見直す間の秒 (既定 60)、 MERGE_FULL_RUN_WAIT_SEC は線の上で待つ上限の秒 (既定 7200)
+MERGE_FULL_RUN_POLL_SEC は stop の間に見直す間の秒 (既定 60)、 MERGE_FULL_RUN_WAIT_SEC は stop の間に待つ上限の秒 (既定 7200)
 
   python3 .tooling/work/merge_full_run.py after-merge --repo <owner/name> --pr <番号> --commit <sha> \\
       --checks-wait-sec <秒> [--tier <階層>]
@@ -104,7 +104,7 @@ from ci_runs_store import (  # noqa: E402
     load_records,
     records_directory,
 )
-from load_line import STATE_UNDER  # noqa: E402
+from load_line import STATE_STOP  # noqa: E402
 from load_line_store import current_machine_state  # noqa: E402
 
 FULL_RUN_TIMEOUT_SEC = int(os.environ.get("MERGE_FULL_RUN_TIMEOUT") or 3600)
@@ -239,21 +239,21 @@ def machine_slot() -> Iterator[bool]:
 
 
 def gate_reason(repo: str, commit: str, tree: str) -> str:
-    """流さない理由 (= 同じ木の結果が在る・機械が線の上のまま上限を過ぎた)。 流してよければ空。
-    線の上の間は LOAD_POLL_SEC ごとに見直し、 そのたびに同じ木の当てもやり直す。"""
+    """流さない理由 (= 同じ木の結果が在る・負荷の線が stop のまま上限を過ぎた)。 流してよければ空。
+    stop の間は LOAD_POLL_SEC ごとに見直し、 そのたびに同じ木の当てもやり直す。"""
     waiting_since = time.monotonic()
     while True:
         judged = same_tree_run(of_repo(load_records(MERGE_RUN_RECORDS), repo), tree)
         if judged:
             return f"{SAME_TREE_REASON} {str(judged.get('commit'))[:SHORT_SHA_LENGTH]} already {judged['result']}"
         state = current_machine_state()
-        if state == STATE_UNDER:
+        if state != STATE_STOP:
             return ""
         waited = time.monotonic() - waiting_since
         if waited >= LOAD_WAIT_SEC:
             return f"the machine stayed over its load line for {round(waited)}s"
-        print(f"merge-full-run: the machine is over its load line (state={state}); looking again in {LOAD_POLL_SEC}s"
-              f" ({round(waited)}s of {LOAD_WAIT_SEC}s waited)", flush=True)
+        print(f"merge-full-run: the machine is over its load line (state={state}, memory pressure);"
+              f" looking again in {LOAD_POLL_SEC}s ({round(waited)}s of {LOAD_WAIT_SEC}s waited)", flush=True)
         time.sleep(min(LOAD_POLL_SEC, LOAD_WAIT_SEC - waited))
 
 

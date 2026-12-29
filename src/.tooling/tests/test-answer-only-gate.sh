@@ -168,6 +168,11 @@ say s6 "<pasted_content id=\"a\">
 </pasted_content>
 続きをお願い"
 expect "貼り付けた中身の記号と語は数えない" pass "$(call s6 Edit '{"file_path":"/x/a.md"}')"
+say s9 "<pasted_content id=\"a\">
+この PR は保留にできる？
+</pasted_content id=\"a\">
+続きをお願い"
+expect "閉じ tag に id の付く貼り付けの中身も数えない" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
 
 # 理由は 1 行で、 当たった記号と語を原文のまま出た順に出す
 say s7 "何もせずに答えて？？"

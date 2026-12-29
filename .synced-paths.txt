@@ -39,6 +39,7 @@
 .tooling/hooks/answer_only_mark.py   # templates/claude-parent.json の UserPromptSubmit が呼ぶ
 .tooling/hooks/answer_only_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
 .tooling/hooks/close_announce_gate.py   # templates/claude-parent.json の Stop が呼ぶ
+.tooling/hooks/ready_units_gate.py   # templates/claude-parent.json の Stop が呼ぶ
 .tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse と PostToolUseFailure が呼ぶ
 .tooling/hooks/long_run_gate.py   # templates/claude-parent.json の PreToolUse・PostToolUse・PostToolUseFailure が呼ぶ
 .tooling/hooks/long-run.toml   # long_run_gate の線の秒と記録を捨てる日数
@@ -137,6 +138,8 @@ templates/claude-parent.json
 .tooling/lib/answer_only_store.py   # answer_only_mark・answer_only_gate が読む
 .tooling/lib/close_announce.py   # close_announce_gate が読む
 .tooling/lib/stranded_question.py   # close_announce_gate が読む (= 操作者の居ない turn が問いで閉じる形の判定)
+.tooling/lib/unit_table.py   # check-unit-body と ready_units が読む (= 作業単位の表の読み手)
+.tooling/lib/ready_units.py   # ready_units_gate が読む
 .tooling/lib/loop_order.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/loop_order_store.py   # @machine-wide schedule_wakeup_gate が読む
 .tooling/lib/tool_time.py   # tool_time_line が読む
@@ -292,6 +295,7 @@ load.txt
 .tooling/tests/test-schedule-wakeup-gate.sh   # @machine-wide schedule_wakeup_gate の試験
 .tooling/tests/test-answer-only-gate.sh   # answer_only の 2 本の hook の試験
 .tooling/tests/test-close-announce-gate.sh   # close_announce_gate の試験
+.tooling/tests/test-ready-units-gate.sh   # ready_units_gate の試験
 .tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
 .tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
 .tooling/tests/test-long-run-gate.sh   # long_run_gate の試験
@@ -313,6 +317,7 @@ load.txt
 .tooling/tests/test-dep-audit.sh
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/close_announce_cases.py   # test-close-announce-gate.sh が呼ぶ (= 番人が読める file に置いた code)
+.tooling/tests/helpers/ready_units_cases.py   # test-ready-units-gate.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/sample_tree.py   # 階層を歩く試験が共有する見本の木 (= 深さの違う tiers/ の段と、 git が無視する段)
 .tooling/tests/helpers/tier_paths_probe.py   # test-tier-paths.sh が呼ぶ (= 番人が読める file に置いた code)
 .tooling/tests/helpers/usage_records_probe.py   # test-usage-records-cache.sh が呼ぶ (= 番人が読める file に置いた code)

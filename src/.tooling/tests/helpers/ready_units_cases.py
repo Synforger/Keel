@@ -29,8 +29,8 @@ def said(text: str) -> dict:
     return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
 
 
-def tool() -> dict:
-    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Read", "input": {}}]}}
+def tool(name: str = "Read", **call: str) -> dict:
+    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": name, "input": call}]}}
 
 
 def result() -> dict:
@@ -121,7 +121,7 @@ def readiness(cases: Cases) -> None:
     cases.fresh("a unit with nothing to wait for stops the turn", "block")
     cases.expect("the reason is the sentence of the shape", "閉じる前に、待ちの無い単位が 1 個残っています: L1 機械の CPU の読み "
                  "(持ち主のタブ アプリ)。今始めるか、持ち主のタブへ頼むか、始めない理由を計画の `状態` に ⏸ (理由) で書く。"
-                 "始めた物は ▶ にする", cases.reason())
+                 "始めた物は ▶ にする。操作者への返事を書いた turn なら、返事は最後にもう一度書く", cases.reason())
     for case, want, rows in [
         ("waits that are all done are ready", "block",
          [row("L1", status="✅"), row("L2", status="✅ (12-29)"), row("L6", wait="L1 (中身: 読み・形)・L2 (中身: 受付)")]),
@@ -159,13 +159,31 @@ def readiness(cases: Cases) -> None:
     cases.plan("| U1 | 中身の欄 " + "長" * 200 + " | — | ⬜ |", head=["| 単位 | 中身 | 待つ | 状態 |", "|---|---|---|---|"])
     cases.fresh("a table with 中身 stops", "block")
     cases.expect("中身 is read and cut short, and a unit without 体 has no parentheses", True,
-                 "U1 中身の欄 " in cases.reason() and "…。今始めるか" in cases.reason() and len(cases.reason()) < 220)
+                 "U1 中身の欄 " in cases.reason() and "…。今始めるか" in cases.reason() and "長" * 61 not in cases.reason())
     cases.clear()
     cases.plan(*[row(f"U{n}") for n in range(1, 8)])
     cases.fresh("seven ready units stop", "block")
     reason = cases.reason()
     cases.expect("five are listed and the rest counted", True,
                  "7 個残っています" in reason and "U5 " in reason and "U6 " not in reason and "ほか 2 個" in reason)
+
+
+def work_files(cases: Cases) -> None:
+    cases.clear()
+    cases.plan(row("W1"), path="work/1-theme/shape.md")
+    cases.fresh("a plan in a folder right under work is read", "block")
+    for case, path, status in [("a work file that is not in progress is silent", "work/1-theme/shape.md", "done"),
+                               ("a file right under work is not read", "work/shape.md", "in-progress"),
+                               ("a file deeper under work is not read", "work/1-theme/sub/shape.md", "in-progress"),
+                               ("a work folder starting with _ is not read", "work/_old/shape.md", "in-progress"),
+                               ("a work file starting with _ is not read", "work/1-theme/_template.md", "in-progress")]:
+        cases.clear()
+        cases.plan(row("W1"), path=path, status=status)
+        cases.fresh(case, "pass")
+    cases.clear()
+    cases.plan(row("W1"), path="tiers/a/work/1-theme/shape.md")
+    cases.fresh("the work of a tier is read in that tier", "block", tier="tiers/a")
+    cases.fresh("the work of a tier is not the root's", "pass")
 
 
 def tiers(cases: Cases) -> None:
@@ -198,6 +216,23 @@ def silences(cases: Cases) -> None:
                 [user(f"{NOTICE}\n<agent-message from=\"AP\" session=\"x\">\n終わりましたか？\n</agent-message>"), said("済")])
     cases.fresh("a question in a client's line without an envelope is not the operator's", "block",
                 [user(f"{NOTICE}\n終わりましたか？"), said("済")])
+    for text in ["ちょっと待って", "これは何？"]:
+        cases.fresh(f"「{text}」 typed while working is silent", "pass",
+                    [user("進めて"), tool(), result(), typed_while_working(text), said("答え")])
+    cases.fresh("a plain order typed while working stops", "block",
+                [user("進めて"), typed_while_working("これも直して"), said("済")])
+    cases.fresh("a question typed in an earlier turn does not count", "block",
+                [user("進めて"), typed_while_working("待って"), said("答え"), *ordinary])
+    cases.fresh("a question arriving while working in another tab's message stops", "block",
+                [user("進めて"), typed_while_working(f"{NOTICE}\n<agent-message from=\"AP\">\nどう？\n</agent-message>"),
+                 said("済")])
+    for case, call in [("the skill session-end", tool("Skill", skill="session-end")),
+                       ("a tabs rollover", tool("Bash", command="tabs rollover wait")),
+                       ("a write to the journal", tool("Write", file_path="/a/journal/2026-01-02/session-01.md"))]:
+        cases.fresh(f"a turn that entered the close by {case} is silent", "pass",
+                    [user("締めよう"), call, result(), said("締めました")])
+    cases.fresh("the close of an earlier turn does not count", "block",
+                [user("締めよう"), tool("Skill", skill="session-end"), result(), said("済"), *ordinary])
     close = '<session-rollover phase="close">\nused=50\n</session-rollover>'
     cases.fresh("the closing request is silent", "pass", [user(f"{NOTICE}\n{close}"), said("締め")])
     cases.fresh("the closing request without the client's line is silent", "pass", [user(close), tool(), result(), said("締め")])
@@ -271,6 +306,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as folder:
         cases = Cases(Path(folder))
         readiness(cases)
+        work_files(cases)
         tiers(cases)
         silences(cases)
         repeats(cases)

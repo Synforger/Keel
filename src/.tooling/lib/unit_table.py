@@ -29,6 +29,9 @@ NO_WAIT_MARKS = ("—", "-", "")
 WAIT_SEPARATOR = "・"
 TOTAL_LABELS = ("計", "合計")
 PLAN_IN_PROGRESS = "in-progress"
+# a small plan lives in a folder right under `work/`, not in `plans/`
+WORK_GLOB = "work/*/*.md"
+HELD_BACK_PREFIXES = ("_", ".")
 FRONTMATTER_EDGE = "---"
 FRONTMATTER_STATUS = re.compile(r"^status:\s*[\"']?(?P<status>[A-Za-z-]+)")
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -78,6 +81,11 @@ def is_separator_row(line: str) -> bool:
     if not stripped.startswith("|"):
         return False
     return all(SEPARATOR_CELL.match(cell.strip()) for cell in stripped.strip("|").split("|"))
+
+
+def is_held_back(parts: tuple[str, ...]) -> bool:
+    """True when a folder or the file of a path (its parts from the tier) starts with `_` or `.`: not a plan."""
+    return any(part.startswith(HELD_BACK_PREFIXES) for part in parts)
 
 
 def cell_at(cells: list[str], index: int | None) -> str:

@@ -22,7 +22,9 @@ REPEAT_SECONDS = 30 * 60  # the same set of units is said once in this long in o
 CLOSE_REQUEST = re.compile(r'^<session-rollover phase="close"', re.M)
 REASON = (
     "閉じる前に、待ちの無い単位が {count} 個残っています: {units}。"
-    "今始めるか、持ち主のタブへ頼むか、始めない理由を計画の `状態` に ⏸ (理由) で書く。始めた物は ▶ にする"
+    "今始めるか、持ち主のタブへ頼むか、始めない理由を計画の `状態` に ⏸ (理由) で書く。始めた物は ▶ にする。"
+    # what is written after the stop becomes the last output, which is all the operator is shown of the turn
+    "操作者への返事を書いた turn なら、返事は最後にもう一度書く"
 )
 
 

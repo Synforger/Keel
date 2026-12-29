@@ -12,7 +12,8 @@ has the column when a cell is `体` or `手を動かす体` (and `終わり`, `�
 trailing `(…)`, so `**作業単位**` and `体 (model)` count, and so does a value `要る (理由)`.
 A plan whose frontmatter says `status: in-progress` also has the column `状態`, whose value starts with `⬜` (not
 started), `▶` (in progress), `✅` (done) or `⏸ (reason)` (held), so the Stop hook `hooks/ready_units_gate.py` can name
-the units that can be started. Plans of another status are not asked for it.
+the units that can be started. Plans of another status are not asked for it. A small plan lives in a folder right under
+`work/`: of the files there (`work/*/*.md`) only the column 状態 of the in-progress ones is checked.
 One TSV line is named for each of:
   - a table of units without the 体 column, and a table without the 終わり or the 待つ column (the line of the header row);
   - a row whose 終わり is neither `要る` nor `後から載る` (the line of the row);
@@ -24,7 +25,8 @@ A unit is named in 待つ by the head of its 単位 cell (the first word: `2b`, 
 read for the later-unit rule (it still needs its reason). The reason may hold `・`: the cell is split at the `・`
 outside parentheses. The rows `計` and `合計` are totals, not units, so they are not read.
 It reads every `*.md` under `plans/` of the root and of every tier (sub-projects at any depth), at any depth inside
-`plans/`, except under folders starting with `_` or `.` (`_archive/` holds finished plans). Tables inside a fenced code
+`plans/`, except under folders starting with `_` or `.` (`_archive/` holds finished plans), and the `work/*/*.md` of the
+same folders, leaving out a folder or a file starting with `_` or `.`. Tables inside a fenced code
 block are not read.
 The file is named check-*.py like the other docs-check steps, which docs-check runs by path and nothing imports.
 
@@ -40,14 +42,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 from tier_paths import tier_folders  # noqa: E402
-from unit_table import (BODY_HEADERS, END_HEADER, HELD, STATUS_HEADER, UNIT_HEADERS, WAIT_HEADER,  # noqa: E402
-                        WAIT_SEPARATOR, UnitTable, cell_at, compare_form, has_held_reason, is_plan_in_progress,
-                        split_entry, status_mark, unit_head, unit_tables, wait_entries)
+from unit_table import (BODY_HEADERS, END_HEADER, HELD, HELD_BACK_PREFIXES, STATUS_HEADER, UNIT_HEADERS,  # noqa: E402
+                        WAIT_HEADER, WAIT_SEPARATOR, WORK_GLOB, UnitTable, cell_at, compare_form, has_held_reason,
+                        is_held_back, is_plan_in_progress, split_entry, status_mark, unit_head, unit_tables,
+                        wait_entries)
 
 PLANS_FOLDER = "plans"
 END_NEEDED = "要る"
 END_LATER = "後から載る"
-HELD_BACK_PREFIXES = ("_", ".")
 WAIT_REASON_MARK = "中身"
 WAIT_REASON = re.compile(rf"^{WAIT_REASON_MARK}\s*[:：]\s*\S")
 
@@ -125,20 +127,36 @@ def plan_files(plans: Path) -> list[Path]:
     return sorted(files)
 
 
+def work_files(tier: Path) -> list[Path]:
+    """The `*.md` files right under a folder of `work/` of a tier, sorted, without the ones that are held back."""
+    return [path for path in sorted(tier.glob(WORK_GLOB)) if not is_held_back(path.relative_to(tier).parts)]
+
+
+def file_findings(lines: list[str], *, is_of_plans: bool) -> list[tuple[int, str]]:
+    """(line, message) for the tables of units of one file. A file of `work/` is asked for the column 状態 only."""
+    is_in_progress = is_plan_in_progress(lines)
+    found = []
+    for table in unit_tables(lines):
+        if is_of_plans:
+            found.extend(table_findings(table))
+        if is_in_progress:
+            found.extend(status_findings(table))
+    return found
+
+
 def findings(root: Path) -> list[tuple[str, str]]:
-    """(path:line from root, message) for each finding in the tables of units of the plans of root and the tiers."""
+    """(path:line from root, message) for each finding in the tables of units of the plans and work of every tier."""
     found = []
     for tier in [root, *tier_folders(root)]:
-        for path in plan_files(tier / PLANS_FOLDER):
+        of_plans = [(path, True) for path in plan_files(tier / PLANS_FOLDER)]
+        for path, is_of_plans in of_plans + [(path, False) for path in work_files(tier)]:
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()
             except (OSError, UnicodeDecodeError):
                 continue
             relative = path.relative_to(root).as_posix()
-            is_in_progress = is_plan_in_progress(lines)
-            for table in unit_tables(lines):
-                of_table = table_findings(table) + (status_findings(table) if is_in_progress else [])
-                found.extend((f"{relative}:{line}", message) for line, message in of_table)
+            found.extend((f"{relative}:{line}", message)
+                         for line, message in file_findings(lines, is_of_plans=is_of_plans))
     return found
 
 

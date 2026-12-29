@@ -2,13 +2,14 @@
 """Stop hook: stops a turn once when it closes while a unit of an in-progress plan of this tab's tier can be started.
 
 Called by the Stop of `templates/claude-parent.json`. The judgement is `lib/ready_units.py`; this file reads the payload,
-the plans (`plans/*.md` of the tier of `AGENT_TIER`, `normal` being the root), the conversation record and the mark of
+the plans (`plans/*.md` and `work/*/*.md` of the tier of `AGENT_TIER`, `normal` being the root), the conversation record and the mark of
 what was already said, and wraps the stop as `{"decision": "block", "reason": ...}`.
 
 Silent when: `stop_hook_active` is true, the tab is a child (`AGENT_CHILD=1`), no unit can be started (the record is not
-opened then), the turn was opened by an utterance of the operator that asks or says to stop (the words of
-`lib/answer_only.py`), the turn holds the client's closing request, the same set of units was said in this conversation
-within 30 minutes, or anything cannot be read or written (fail-open).
+opened then), an utterance of the operator in the turn (the one that opened it or one typed while working) asks or says
+to stop (the words of `lib/answer_only.py`), the turn holds the client's closing request or a trace of having entered the
+close (`lib/close_announce.py`), the same set of units was said in this conversation within 30 minutes, or anything cannot
+be read or written (fail-open).
 
 The marks are `<session>.json` under `$READY_UNITS_STATE_DIR`, else `$AGENT_PLATFORM_ROOT/state/ready-units/`, else
 `~/.local/state/agent-ready-units/`.
@@ -28,18 +29,17 @@ TOOLING = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TOOLING / "hooks"), str(TOOLING / "lib")]
 
 from answer_only import answer_only_words  # noqa: E402
-from close_announce import content_blocks, is_turn_start  # noqa: E402
+from close_announce import content_blocks, is_closing_call, is_turn_start  # noqa: E402
 from close_announce_gate import current_turn, is_opener  # noqa: E402
 from operator_words import utterance_text  # noqa: E402
 from ready_units import (CLOSE_REQUEST, REPEAT_SECONDS, ReadyUnit, block_reason, is_recently_said,  # noqa: E402
                          ready_units, set_key)
 from tier_paths import is_tier  # noqa: E402
-from unit_table import is_plan_in_progress, unit_tables  # noqa: E402
+from unit_table import WORK_GLOB, is_held_back, is_plan_in_progress, unit_tables  # noqa: E402
 
 CHILD_MARK = "1"
 ROOT_TIER = "normal"
-PLAN_GLOB = "plans/*.md"
-TEMPLATE_PREFIX = "_"
+PLAN_GLOBS = ("plans/*.md", WORK_GLOB)
 STATE_ENV = "READY_UNITS_STATE_DIR"  # the tests put the marks in a throwaway folder
 STALE_SECONDS = 2 * 24 * 3600  # the marks of conversations that ended
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
@@ -57,8 +57,8 @@ def tier_folder() -> Path | None:
 def units_of_tier(folder: Path) -> list[ReadyUnit]:
     """The units that can be started in the in-progress plans of a tier. A plan that cannot be read names nothing."""
     found = []
-    for path in sorted(folder.glob(PLAN_GLOB)):
-        if path.name.startswith(TEMPLATE_PREFIX):
+    for path in (path for pattern in PLAN_GLOBS for path in sorted(folder.glob(pattern))):
+        if is_held_back(path.relative_to(folder).parts):
             continue
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -83,24 +83,30 @@ def said_text(row: dict) -> str:
     return "\n".join(block.get("text") or "" for block in blocks if isinstance(block, dict))
 
 
-def asks_for_answer_only(opener: dict) -> bool:
-    """Whether the operator opened the turn with a question or with words that say to stop."""
+def asks_for_answer_only(row: dict) -> bool:
+    """Whether a row is an utterance of the operator with a question or with words that say to stop."""
     # the words are read from the raw utterance: `answer_only` leaves pasted text and envelopes out of it
-    if not answer_only_words(said_text(opener)):
+    if not answer_only_words(said_text(row)):
         return False
     # only now is the guard asked for the client's own opening lines: most turns hold none of the words
     from client_openings import all_openings  # noqa: PLC0415
-    return utterance_text(opener, all_openings()) is not None
+    return utterance_text(row, all_openings()) is not None
+
+
+def has_entered_close(rows: list[dict]) -> bool:
+    """Whether a tool call of the turn is a trace of the close (the skill, the rollover, the journal)."""
+    return any(is_closing_call(block)
+               for row in rows if row.get("type") == "assistant"
+               for block in content_blocks(row) if isinstance(block, dict) and block.get("type") == "tool_use")
 
 
 def is_quiet_turn(path: str) -> bool:
     """Whether the record says to stay silent, or cannot say what turn this is."""
     rows = current_turn(path, is_opener)
-    if not rows:
+    if not rows or has_entered_close(rows):
         return True
-    if any(is_turn_start(row) and CLOSE_REQUEST.search(said_text(row)) for row in rows):
-        return True
-    return is_opener(rows[0]) and asks_for_answer_only(rows[0])
+    heard = [row for row in rows if is_turn_start(row)]
+    return any(CLOSE_REQUEST.search(said_text(row)) or asks_for_answer_only(row) for row in heard)
 
 
 def state_folder() -> Path:

@@ -1,7 +1,7 @@
 ---
 title: work/ の運用 (= 全階層共通の真値)
 description: Deck の行 1 本の作業の置き場。 名前 / 中身 (log.md) / 誰が commit するか / _archive の基準
-updated: 2026-12-20
+updated: 2026-12-30
 capacity: 3KB
 ---
 
@@ -11,8 +11,8 @@ capacity: 3KB
 
 ## 何を入れる / 入れない
 
-- **入れる**: Deck の行 (タスク・依頼) 1 本ごとの作業の置き場。 `<段>/work/<行の名前>/` を 1 行に 1 つ持ち、 その行の経緯 (`log.md`) と成果物を置く。 根の `work/` は根 (normal) の行の分
-- **入れない**: 段の全体に渡る計画 → `plans/`、 技術知識の蓄積 → `research/`、 session の機械の出力 → `journal/`。 目標・サブタスクは folder を持たない (依頼の経緯は親のタスクの `log.md` に入る)
+- **入れる**: Deck の行 (プロジェクト・タスク) 1 本ごとの作業の置き場。 `<段>/work/<行の名前>/` を 1 行に 1 つ持ち、 その行の経緯 (`log.md`) と成果物を置く。 根の `work/` は根 (normal) の行の分
+- **入れない**: 段の全体に渡る計画 → `plans/`、 技術知識の蓄積 → `research/`、 session の機械の出力 → `journal/`。 テーマとマイルストーンは folder を持たない
 
 ## 名前
 

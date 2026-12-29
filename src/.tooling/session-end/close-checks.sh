@@ -6,7 +6,7 @@
 #     <journal-dir>  the folder of the machine's files of every tier this session touched (from the agent root, or absolute): `<tier>/journal`; the tier's `log.md` is the file one level up. Only a folder whose last name is `journal` is taken: any other word stops the call before a step runs (a row number typed after `--except` is not read as a folder)
 #     --nn <NN>      the session number taken in Step 0
 #     --boundary     the tab sits inside a guarded area: session-end-precheck.py runs too, where the agent has one
-#     --except <n>...  Deck rows that need no entry in a `log.md` (a goal; a subtask whose parent is no task): the numbers that follow, up to the next word that is no number; `--except 12 --except 15` is the same as `--except 12 15`
+#     --except <n>...  Deck rows that need no entry in a `log.md` (a goal): the numbers that follow, up to the next word that is no number; `--except 12 --except 15` is the same as `--except 12 15`
 #
 # Each step prints one line, and a red step its whole output under it. Every exit code is read on its own. The last
 # line is `close-checks: OK` (exit 0) or `close-checks: RED (<steps>)` (exit 1). A wrong argument exits 2, before any step runs.

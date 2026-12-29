@@ -95,6 +95,46 @@ check "stop: 1 本ずつ流すので、 待ち合う 2 本は赤になる (exit 
 check "stop: 並列の数 1 と線の state を言う" grep -qE "^  ran 2 scripts, 1 at a time, in [0-9]+s \(load line: stop\)$" "${T}/out"
 
 
+# --- 赤の script の名前と終了コード -------------------------------------------------------
+clear_scripts
+set_machine_state under
+echo 'exit 0' > "${TESTS}/test-ok.sh"
+for name in red-a red-b red-c; do echo 'exit 3' > "${TESTS}/test-${name}.sh"; done
+run_runner $(all_scripts)
+check "終了コードは赤の数" [ "${rc}" -eq 3 ]
+for name in red-a red-b red-c; do
+    check "赤の script を root からの path で 1 行ずつ名指す (${name})" grep -qxF "  FAIL .tooling/tests/test-${name}.sh (run it to see why)" "${T}/out"
+done
+check "緑の script は名指さない" [ "$(grep -c 'test-ok' "${T}/out")" -eq 0 ]
+check "本数と並列の数を 1 行で言う" grep -qE "^  ran 4 scripts, [0-9]+ at a time, in [0-9]+s \(load line: under\)$" "${T}/out"
+
+# --- 環境変数: GIT_* とタブの変数は渡さず、 ほかは渡す ---------------------------------------
+clear_scripts
+cat > "${TESTS}/test-env.sh" <<'EOF'
+for name in AGENT_CHILD AGENT_TIER PWA_SID PWA_NOTE PWA_PORT PWA_FAVORITES GIT_DIR GIT_FOO_BAR; do
+    [ -z "${!name+x}" ] || exit 1
+done
+[ "${KEEP_ME:-}" = "yes" ]
+EOF
+(
+    export GIT_DIR=/nonexistent GIT_FOO_BAR=1 AGENT_CHILD=1 AGENT_TIER=tier PWA_SID=s PWA_NOTE=n PWA_PORT=1 PWA_FAVORITES=f KEEP_ME=yes
+    run_runner $(all_scripts)
+    exit "${rc}"
+)
+env_rc=$?
+check "GIT_* とタブの変数は script に渡らず、 ほかの変数は渡る" [ "${env_rc}" -eq 0 ]
+
+# --- stdin は /dev/null、 出力は捨てる -------------------------------------------------------
+clear_scripts
+cat > "${TESTS}/test-quiet.sh" <<'EOF'
+echo "NOISE-ON-STDOUT"
+echo "NOISE-ON-STDERR" >&2
+read -t 2 -r _ ; [ $? -eq 1 ]
+EOF
+run_runner $(all_scripts)
+check "stdin は /dev/null (= 読むとすぐ EOF)" [ "${rc}" -eq 0 ]
+check "script の出力は捨てる" [ "$(grep -c NOISE "${T}/out")" -eq 0 ]
+
 # --- 時間の枠 (--budget): 終わらない script は止めて持ち越し、 始めていない script は始めない。 持ち越しは赤でない ------
 clear_scripts
 set_machine_state under

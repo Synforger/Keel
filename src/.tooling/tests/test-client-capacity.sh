@@ -133,6 +133,11 @@ expect "--only same_login は口座の組の行だけ" "$(only same_login)" "sam
 expect "--only compacted_first は要約の行だけ" "$(only compacted_first)" "compacted_first: none (7d)"
 expect "--only は複数の名前を並べられる" "$(only same_login compacted_first)" "same_login: none${NL}compacted_first: none (7d)"
 
+# 答えを待つ秒は環境変数で変わる (= 起動は短く、 人の待たない常駐の測りは長く待つ)
+printf '#!/bin/bash\nsleep 2\necho '"'"'{"same_login": [], "compacted_first": []}'"'"'\n' > "${FAKE_BIN}/tabs"
+expect "渡した秒を過ぎたら UNKNOWN" "$(CLIENT_CAPACITY_TIMEOUT_SEC=1 only same_login)" "same_login: UNKNOWN (${NOT_READ}: TimeoutExpired)"
+expect "渡した秒の内なら遅い答えも読む" "$(CLIENT_CAPACITY_TIMEOUT_SEC=30 only same_login)" "same_login: none"
+
 printf '#!/bin/bash\nexit 3\n' > "${FAKE_BIN}/tabs"
 check_tabs "tabs が失敗で終わる" "${FAKE_BIN}:/usr/bin:/bin" "same_login: UNKNOWN (${NOT_READ}: CalledProcessError)${NL}compacted_first: UNKNOWN (${NOT_READ}: CalledProcessError)${NL}load: UNKNOWN (${NOT_READ}: CalledProcessError) passes7d=0"
 

@@ -92,7 +92,11 @@ stub_py startup/e2e_gate_line.py 'print("e2e_gate: ok (stand-in)")'
 stub_py startup/unchecked_repos.py 'print("unchecked_repos: none")'
 stub_py startup/pending_approvals.py 'import sys
 print("" if "--own-repos" in sys.argv else "pending_approval: none")'
-stub_py startup/client_capacity.py 'import sys
+# 受け取った待つ秒を、 名指された行の名前の file に残す
+stub_py startup/client_capacity.py 'import os, sys
+for name in sys.argv[2:]:
+    with open(os.path.join(os.environ["TMPDIR"], "wait-" + name), "w") as fh:
+        fh.write(os.environ.get("CLIENT_CAPACITY_TIMEOUT_SEC", "default"))
 lines = {"load": "load: under 1m=1.0 cores=8", "same_login": "same_login: none", "compacted_first": "compacted_first: none (7d)"}
 names = sys.argv[2:] if sys.argv[1:2] == ["--only"] else list(lines)
 print("\n".join(lines[name] for name in names))'
@@ -163,6 +167,8 @@ check "resident-checks is executable (the platform calls only an executable file
 check "resident-checks prints the machine-state steps and the plan budget" all_of "${RESIDENT_ROWS[@]}"
 check "resident-checks runs none of the steps of the other two entries" only_these "${RESIDENT_ROWS[@]}"
 check "when every step finishes in time there is no partial line" lacks 'resident_checks: partial'
+check "nobody waits for the resident entry, so it gives the client longer to answer than a start does" \
+    bash -c '[ "$(cat "$1/wait-load")" = default ] && [ "$(cat "$1/wait-same_login")" -gt 15 ]' _ "${T}"
 # the platform update's PATH has no ~/.local/bin, where the client's `tabs` is: the entry adds it itself
 cp "${R}/.tooling/startup/client_capacity.py" "${T}/client_capacity.stub"
 cp "${SRC}/startup/client_capacity.py" "${R}/.tooling/startup/"

@@ -158,6 +158,22 @@ doc "${D}/plans/theme/bare-wait.md" '# plan' '' '| 単位 | 体 | 終わり | �
     '| U1 | 子 (Sonnet・1) | 要る | — |' '| U2 | 子 (Sonnet・1) | 要る | U1 |' \
     '| U3 | 子 (Sonnet・1) | 要る | U1 (中身: 型・置き場)・U2 |' '| U4 | 子 (Sonnet・1) | 要る | U1 (理由なし) |' \
     '| U5 | 子 (Sonnet・1) | 要る | U1 (中身:) |' '| U6 | 子 (Sonnet・1) | 要る | U1 (中身: 型・置き場) |'
+# the column 状態: asked only of the plans whose frontmatter says in-progress
+plan() { # <path> <status> <body lines...>
+    local path="${R}/$1" status="$2"
+    shift 2
+    mkdir -p "$(dirname "${path}")"
+    { printf -- '---\ntitle: sample\ndescription: sample\nstatus: %s\n---\n\n' "${status}"; printf '%s\n' "$@"; } > "${path}"
+}
+plan "${D}/plans/theme/no-status.md" in-progress '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
+    '| U1 | 子 (Sonnet・1) | 要る | — |'
+plan "${S}/plans/theme/status.md" in-progress '# plan' '' '| 単位 | 体 | 終わり | 待つ | 状態 |' '|---|---|---|---|---|' \
+    '| U1 | 子 (Sonnet・1) | 要る | — | ⬜ |' '| U2 | 子 (Sonnet・1) | 要る | — | ▶ (子) |' \
+    '| U3 | 子 (Sonnet・1) | 要る | — | ✅ |' '| U4 | 子 (Sonnet・1) | 要る | — | ⏸ (鍵が要る) |' \
+    '| U5 | 子 (Sonnet・1) | 要る | — | 進行中 |' '| U6 | 子 (Sonnet・1) | 要る | — | ⏸ |' \
+    '| U7 | 子 (Sonnet・1) | 要る | — | ⏸ () |' '| U8 | 子 (Sonnet・1) | 要る | — | |' '| 計 | | | | |'
+plan "${S}/plans/theme/status-draft.md" draft '# plan' '' '| 単位 | 体 | 終わり | 待つ |' '|---|---|---|---|' \
+    '| U1 | 子 (Sonnet・1) | 要る | — |'
 # vision shape
 doc "${P}/vision.md" '## 今どこ' '' 'one' '' '## 到達点' '' 'one' '' 'two'
 doc "${S}/vision.md" '## 到達点' '' 'one'
@@ -222,6 +238,16 @@ check "a parenthesis that is not 中身: and a 中身: with no text are named" \
     && has "${D}/plans/theme/bare-wait.md:14: unit U5: 待つ names U1 without the reason"
 check "a wait with its reason, and — as the wait, are not named" lacks "bare-wait.md:10" \
     && lacks "bare-wait.md:15" && lacks "waits.md:12: unit 7: 待つ"
+check "an in-progress plan whose unit table has no 状態 column is named with its header line" \
+    has "${D}/plans/theme/no-status.md:9: unit table without a 状態 column"
+check "a 状態 that does not start with a mark is named with its row line" \
+    has "${S}/plans/theme/status.md:15: unit U5: 状態 is \`進行中\`, not"
+check "⏸ without its reason is named" has "${S}/plans/theme/status.md:16: unit U6: ⏸ without the reason" \
+    && has "${S}/plans/theme/status.md:17: unit U7: ⏸ without the reason"
+check "an empty 状態 is named" has "${S}/plans/theme/status.md:18: unit U8: 状態 is \`\`, not"
+check "the four marks and a total row are not named" lacks "status.md:11" && lacks "status.md:12" \
+    && lacks "status.md:13" && lacks "status.md:14" && lacks "status.md:19"
+check "a plan that is not in progress needs no 状態 column" lacks "status-draft.md"
 check "a negative rule statement is named with its line" has "${S}/.claude/skills/negative/SKILL.md:8: 主文が否定形"
 check "an aside in rule text is named with its line only" \
     has_line "${D}/.claude/skills/aside/SKILL.md" "言い足しが 1 行 (行 12)"

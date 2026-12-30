@@ -1,4 +1,4 @@
-# agent-template
+# Keel
 
 > 🇬🇧 English: [README.md](README.md)
 
@@ -36,7 +36,7 @@ agent-template/
 │   ├── local-ci/synced-paths-check.sh # .synced-paths.txt と出荷する中身の突き合わせ
 │   ├── repo/                          # この repo の宣言と値 (= 約束の表・docs 検査の除外・版)
 │   ├── runners/run_scripts.py         # 試験の script を 1 本ずつ上限つきで流し、遅い 10 本を出す
-│   └── template/                      # Synforger/personal-template と共有する file の取り込みと、手の書き換えの検査
+│   └── template/                      # Synforger/Cubit と共有する file の取り込みと、手の書き換えの検査
 ├── .synced-paths.txt                  # 派生に降ろす path 列挙
 └── src/                               # ★ 派生に降りる中身
     ├── CLAUDE.template.md             # 派生で CLAUDE.md として人格を書く
@@ -83,8 +83,8 @@ agent-template/
 ## 派生の立ち上げ
 
 ```bash
-git clone git@github.com:synforger/agent-template.git
-cd agent-template
+git clone git@github.com:Synforger/Keel.git
+cd Keel
 ./.tooling/init-new-agent.sh ~/path/to/<new-agent>
 ```
 

@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import image_hits  # noqa: E402
 
-USER_AGENT = "agent-template-find-image-bot/1.0 (https://github.com/Synforger/agent-template) python-urllib"
+USER_AGENT = "agent-template-find-image-bot/1.0 (https://github.com/Synforger/Keel) python-urllib"
 TIMEOUT_SECONDS = 10
 DEFAULT_COUNT = 3
 DEFAULT_WIDTH = 640

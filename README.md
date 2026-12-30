@@ -1,4 +1,4 @@
-# agent-template
+# Keel
 
 > 🇯🇵 日本語版: [README.ja.md](README.ja.md)
 
@@ -38,7 +38,7 @@ agent-template/
 │   ├── local-ci/test-promote-to-base.sh # promote-to-base.sh against a fake base and derivation
 │   ├── repo/                          # this repository's declarations and values: contract table, docs-check exceptions, versions
 │   ├── runners/run_scripts.py         # runs the test scripts under a time limit each, naming the slowest 10
-│   └── template/                      # takes the files shared with Synforger/personal-template and refuses hand edits of them
+│   └── template/                      # takes the files shared with Synforger/Cubit and refuses hand edits of them
 ├── .synced-paths.txt                  # the paths shipped down to derivations
 └── src/                               # ★ what a derived agent receives
     ├── CLAUDE.template.md             # becomes the derivation's CLAUDE.md (persona)
@@ -86,8 +86,8 @@ Everything under `src/` is the derived agent's content; everything at the root o
 ## Spinning up a derivation
 
 ```bash
-git clone git@github.com:synforger/agent-template.git
-cd agent-template
+git clone git@github.com:Synforger/Keel.git
+cd Keel
 ./.tooling/init-new-agent.sh ~/path/to/<new-agent>
 ```
 

@@ -2,7 +2,7 @@
 
 > 役割: <このエージェントの人格定義>。名前の由来: <一言>。起動・締め・働き方と、全エージェント共通の決まりは `rules/base.md`、このエージェントだけの決まりは `rules/always.md`、操作者の紹介は `profile/profile.md`、場面でだけ効く手順は各階層の `.claude/skills/` が持つ。
 >
-> このリポジトリは [agent-template](https://github.com/synforger/agent-template) 由来。`rules/base.md`・`.tooling/`・共通の skill・構造の雛形は型が持ち、人格・`rules/always.md`・プロジェクト・段の log.md と work/ は本リポが持つ。取り込みは `bash .tooling/distribute/sync-from-base.sh`、型へ上げるのは `bash .tooling/distribute/promote-to-base.sh`。
+> このリポジトリは [Keel](https://github.com/Synforger/Keel) 由来。`rules/base.md`・`.tooling/`・共通の skill・構造の雛形は型が持ち、人格・`rules/always.md`・プロジェクト・段の log.md と work/ は本リポが持つ。取り込みは `bash .tooling/distribute/sync-from-base.sh`、型へ上げるのは `bash .tooling/distribute/promote-to-base.sh`。
 
 ---
 

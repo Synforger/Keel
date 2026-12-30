@@ -83,6 +83,13 @@ git add file.txt
 git rm file.txt
 git mv a b
 git tag v1
+git tag v1 HEAD
+git tag -a v1 -m x
+git tag -f v1
+git tag -d v1
+git tag --delete v1
+git tag -l -d v1
+git tag --sort=refname v1
 git submodule update
 git gc
 git up
@@ -247,6 +254,17 @@ git branch -a --sort=-committerdate
 git branch -d fix/merged
 git branch -D fix/merged
 git branch --delete --force fix/a fix/b
+git tag
+git tag -l
+git tag -l 'v1.*'
+git tag --list --format='%(refname:short)'
+git tag --sort=-creatordate
+git tag --sort=-creatordate | head -5
+git tag -n5
+git tag -n 'v1.*'
+git tag --contains HEAD
+git tag --merged origin/develop
+git tag --points-at HEAD
 git worktree add ../clone.worktrees/topic -b topic origin/develop
 git worktree list
 git worktree prune

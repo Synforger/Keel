@@ -52,6 +52,12 @@ BRANCH_DELETE_OPTIONS = frozenset({"-d", "-D", "--delete", "-f", "--force"})
 BRANCH_DELETE_MODES = frozenset({"-d", "-D", "--delete"})
 #: この旗が在る時だけ、 `git branch` の引数の語は枝を作る名前でなく絞りの語
 BRANCH_LIST_MODES = frozenset({"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"})
+#: この旗が在る時だけ、 `git tag` の引数の語は作る版の名前でなく絞りの語
+TAG_LIST_MODES = frozenset({"-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"})
+#: `git tag` の読む旗 (= 版の一覧だけを出す)
+TAG_OPTIONS = TAG_LIST_MODES | {
+    "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "--omit-empty", "-i", "--ignore-case",
+}
 
 
 @dataclass(frozen=True)
@@ -251,6 +257,14 @@ def _branch_allowed(args: list[str]) -> bool:
     return not words or bool(names & BRANCH_LIST_MODES)
 
 
+def _tag_allowed(args: list[str]) -> bool:
+    """`git tag` が版の一覧だけを出す形か (= 引数なし・`-l`・`--sort`・`--contains` の類)。 一覧の旗の無い語は、 作る版の名前。"""
+    options, words = _split(args)
+    # `-n5` は、 `-n` に行の数を付けた形
+    names = {"-n" if option.startswith("-n") and option[2:].isdigit() else option.split("=", 1)[0] for option in options}
+    return names <= TAG_OPTIONS and (not words or bool(names & TAG_LIST_MODES))
+
+
 def _worktree_allowed(args: list[str]) -> bool:
     """`git worktree` が `add`・`list`・`prune`・`remove` か (= 子に渡す worktree はこの clone から切る)。"""
     _, words = _split(args)
@@ -268,6 +282,7 @@ _RULES: dict[str, Callable[[list[str]], bool]] = {
     "remote": _remote_allowed,
     "config": _config_allowed,
     "branch": _branch_allowed,
+    "tag": _tag_allowed,
     "worktree": _worktree_allowed,
     "stash": _stash_allowed,
 }

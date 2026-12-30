@@ -58,6 +58,11 @@ TAG_LIST_MODES = frozenset({"-l", "--list", "-n", "--contains", "--no-contains",
 TAG_OPTIONS = TAG_LIST_MODES | {
     "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "--omit-empty", "-i", "--ignore-case",
 }
+#: `git archive` の旗のうち、 写しを標準出力へ出すだけの物 (= file へ書く `--output` と、 よその機械で走らせる `--remote`・`--exec` は無い)
+ARCHIVE_OPTIONS = frozenset({
+    "--format", "--prefix", "--add-file", "--add-virtual-file", "--mtime", "--worktree-attributes", "-l", "--list", "-v", "--verbose",
+    *(f"-{level}" for level in range(10)),
+})
 
 
 @dataclass(frozen=True)
@@ -265,6 +270,12 @@ def _tag_allowed(args: list[str]) -> bool:
     return names <= TAG_OPTIONS and (not words or bool(names & TAG_LIST_MODES))
 
 
+def _archive_allowed(args: list[str]) -> bool:
+    """`git archive` が写しを標準出力へ出すだけの形か。"""
+    options, _ = _split(args)
+    return {option.split("=", 1)[0] for option in options} <= ARCHIVE_OPTIONS
+
+
 def _worktree_allowed(args: list[str]) -> bool:
     """`git worktree` が `add`・`list`・`prune`・`remove` か (= 子に渡す worktree はこの clone から切る)。"""
     _, words = _split(args)
@@ -283,6 +294,7 @@ _RULES: dict[str, Callable[[list[str]], bool]] = {
     "config": _config_allowed,
     "branch": _branch_allowed,
     "tag": _tag_allowed,
+    "archive": _archive_allowed,
     "worktree": _worktree_allowed,
     "stash": _stash_allowed,
 }

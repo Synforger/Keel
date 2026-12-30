@@ -90,6 +90,11 @@ git tag -d v1
 git tag --delete v1
 git tag -l -d v1
 git tag --sort=refname v1
+git archive -o x.tar HEAD
+git archive -ox.tar HEAD
+git archive --output=x.tar HEAD
+git archive --outp x.tar HEAD
+git archive --remote=origin --exec=x HEAD
 git submodule update
 git gc
 git up
@@ -265,6 +270,10 @@ git tag -n 'v1.*'
 git tag --contains HEAD
 git tag --merged origin/develop
 git tag --points-at HEAD
+git archive HEAD
+git archive origin/develop | tar -x -C ../out
+git archive --format=tar --prefix=a/ HEAD src
+git archive --list
 git worktree add ../clone.worktrees/topic -b topic origin/develop
 git worktree list
 git worktree prune

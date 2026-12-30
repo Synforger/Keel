@@ -1,8 +1,8 @@
 #!/bin/bash
 # .tooling/startup/client_capacity.py の test。 作り物の `GET /capacity` の答え (= 環境変数 CLIENT_CAPACITY_JSON の file) で、
 # 2 つの鍵が空なら 2 行とも none、 1 件ずつなら 2 行とも WARN (形まで)、 鍵が無い・壊れた答え・読めない file なら UNKNOWN、
-# `machine_load` の state が under で長い束が無ければ `load: under`、 線の上か長い束が在れば `load: WARN` (= 長さは器の設定の file の
-# age_minutes)、 state が unknown なら見張りが書いていない理由の UNKNOWN に値を続け、 末尾に直近 7 日の通す口の数 `passes7d`
+# `machine_load` の state が under か narrow なら長い束が在っても WARN も束の名も無しで状態と値、 stop の時だけ `load: WARN` で上位の束と
+# age_minutes (= 器の設定の file の値) を超えた束、 state が unknown なら見張りが書いていない理由の UNKNOWN に値を続け、 末尾に直近 7 日の通す口の数 `passes7d`
 # (= 読めなければ `?`) を出し、 `tabs` の命令が無い機械 (= 答えの file も無い) では何も出ない事を確かめる。
 #
 #   bash .tooling/tests/test-client-capacity.sh
@@ -76,23 +76,27 @@ machine() { # <state> <top の並び>
 VALUES="1m=13.2 cores=8 tab_load=12.1 outside=1.1 pressure=1 heavy_bundles=2"
 FIRST="same_login: none${NL}compacted_first: none (7d)${NL}"
 machine under "${TOP_SHORT}, ${TOP_OUT}"
-check "線の下で長いタブの束が無ければ WARN を出さない (= タブの外の長い束は数えない)" "${FIRST}load: under ${VALUES} passes7d=0"
+check "under は束を名指さない" "${FIRST}load: under ${VALUES} passes7d=0"
 machine under "${TOP_LONG}, ${TOP_SHORT}"
-check "線の下でも 10 分を超えたタブの束は WARN で名指す" "${FIRST}load: WARN under ${VALUES}; long>10m: tab ses_a 640.0% 15m passes7d=0"
+check "under は 10 分を超えたタブの束が在っても WARN も名指しも無し" "${FIRST}load: under ${VALUES} passes7d=0"
+machine narrow "${TOP_LONG}, ${TOP_SHORT}"
+check "narrow は WARN も名指しも無しで状態と CPU" "${FIRST}load: narrow ${VALUES} passes7d=0"
 machine stop "${TOP_SHORT}, ${TOP_OUT}"
 check "stop は上位の束を名指す" "${FIRST}load: WARN stop ${VALUES}; top: tab ses_b 300.0% 2m orphaned, VM (outside tabs) 110.0% 150m passes7d=0"
-machine under "${TOP_LONG}"
+machine stop "${TOP_LONG}, ${TOP_OUT}"
+check "stop は 10 分を超えたタブの束も名指す (= タブの外の長い束は数えない)" "${FIRST}load: WARN stop ${VALUES}; top: tab ses_a 640.0% 15m, VM (outside tabs) 110.0% 150m; long>10m: tab ses_a 640.0% 15m passes7d=0"
+machine stop "${TOP_LONG}"
 export PWA_SID=ses_a
-check "このタブの束だけは命令の頭を出す" "${FIRST}load: WARN under ${VALUES}; long>10m: this tab (ses_a) \`cmake --build out -j8\` 640.0% 15m passes7d=0"
+check "このタブの束だけは命令の頭を出す" "${FIRST}load: WARN stop ${VALUES}; top: this tab (ses_a) \`cmake --build out -j8\` 640.0% 15m; long>10m: this tab (ses_a) \`cmake --build out -j8\` 640.0% 15m passes7d=0"
 unset PWA_SID
-machine narrow ""
-check "narrow で束が無い" "${FIRST}load: WARN narrow ${VALUES}; top: none passes7d=0"
+machine stop ""
+check "stop で束が無い" "${FIRST}load: WARN stop ${VALUES}; top: none passes7d=0"
 machine bogus ""
 check "知らない state は UNKNOWN" "${FIRST}${NO_LOAD}"
 mkdir -p "${AGENT_PLATFORM_ROOT}/manifest"
 printf '[bundles]\nage_minutes = 20\n' > "${AGENT_PLATFORM_ROOT}/manifest/load-line.toml"
-machine under "${TOP_LONG}"
-check "長さは器の設定の file の age_minutes" "${FIRST}load: under ${VALUES} passes7d=0"
+machine stop "${TOP_LONG}"
+check "長さは器の設定の file の age_minutes" "${FIRST}load: WARN stop ${VALUES}; top: tab ses_a 640.0% 15m passes7d=0"
 rm -rf "${AGENT_PLATFORM_ROOT}/manifest"
 machine unknown "${TOP_SHORT}"
 check "unknown は見張りが書いていない理由の UNKNOWN に値を続ける" "${FIRST}load: UNKNOWN (the load watch wrote no fresh state) ${VALUES} passes7d=0"
@@ -128,6 +132,11 @@ expect "--only load は負荷の行だけ" "$(only load)" "${NO_LOAD}"
 expect "--only same_login は口座の組の行だけ" "$(only same_login)" "same_login: none"
 expect "--only compacted_first は要約の行だけ" "$(only compacted_first)" "compacted_first: none (7d)"
 expect "--only は複数の名前を並べられる" "$(only same_login compacted_first)" "same_login: none${NL}compacted_first: none (7d)"
+
+# 答えを待つ秒は環境変数で変わる (= 起動は短く、 人の待たない常駐の測りは長く待つ)
+printf '#!/bin/bash\nsleep 2\necho '"'"'{"same_login": [], "compacted_first": []}'"'"'\n' > "${FAKE_BIN}/tabs"
+expect "渡した秒を過ぎたら UNKNOWN" "$(CLIENT_CAPACITY_TIMEOUT_SEC=1 only same_login)" "same_login: UNKNOWN (${NOT_READ}: TimeoutExpired)"
+expect "渡した秒の内なら遅い答えも読む" "$(CLIENT_CAPACITY_TIMEOUT_SEC=30 only same_login)" "same_login: none"
 
 printf '#!/bin/bash\nexit 3\n' > "${FAKE_BIN}/tabs"
 check_tabs "tabs が失敗で終わる" "${FAKE_BIN}:/usr/bin:/bin" "same_login: UNKNOWN (${NOT_READ}: CalledProcessError)${NL}compacted_first: UNKNOWN (${NOT_READ}: CalledProcessError)${NL}load: UNKNOWN (${NOT_READ}: CalledProcessError) passes7d=0"

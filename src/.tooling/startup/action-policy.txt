@@ -22,7 +22,7 @@
   - e2e_gate N blocked -> the e2e gate (hooks/test_time_gate.py) stopped a local e2e (playwright) in the last 24 hours. The
     line names the tabs that typed it (id, tier, and the parent when it is a child); each blocked row of
     <platform root>/state/platform/e2e-gate.jsonl names the conditions it lacked. Hand each blocked row to the owner of the
-    tab that typed it, in a Deck subtask. When that tab is a child, its parent fixes the task text it gave the child
+    tab that typed it, in a Deck task it holds. When that tab is a child, its parent fixes the task text it gave the child
     (a child never types an e2e: CI runs them when a release is cut)
 
 @ e2e_gate: | UNKNOWN
@@ -42,22 +42,22 @@
   - resident_checks failed / UNKNOWN / STALE -> the machine-state checks (the platform's update runs resident-checks.sh and
     leaves its lines in <platform root>/state/startup/<agent>/resident.txt) did not run or are old, so the lines of
     the guard, the deploys and the platform are missing or stale. Say so in the briefing with the reason on the line and do not
-    report those as clean; hand it to the tab that owns the platform (the manifest) in a Deck subtask
+    report those as clean; hand it to the tab that owns the platform (the manifest) in a Deck task it holds
   - resident_checks partial -> the checks ran but the steps named on the line did not finish in time (their own line says
     `not finished in <s> s (load <load>)`); the other lines are measured. Say in the briefing that those steps are not
     measured, and do not report them as clean. A load above the machine's cores is a busy machine, not a broken step: look
     at the next run before handing anything on. A step named in two runs in a row is slow itself: hand it to the tab
-    that owns the step in a Deck subtask
+    that owns the step in a Deck task it holds
 
 @ close_residue: | .
   - close_residue -> the last close of this tier left the lines under this line red (it could not fix them, or handed
-    them on). Read each, and settle it in this session: fix it, or hand it to its owner in a Deck subtask. A line
+    them on). Read each, and settle it in this session: fix it, or hand it to its owner in a Deck task it holds. A line
     that names a Deck row waits on that row. The close of this session replaces the file, so a line fixed here
     does not come back
 
 @ unresolved: | ^unresolved: .+ \d+ 回の起動で続く
   - unresolved <key> N 回 -> the line named by <key> was red at this start and the one before it, and nobody settled
-    it. In the turn of this start, either fix it, or hand it to its owner in a Deck subtask and bind the two with
+    it. In the turn of this start, either fix it, or hand it to its owner in a Deck task it holds and bind the two with
     'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to
     that row). While the row is not done the line becomes 'unresolved: <key> routed <id> (<state>)', which
     needs nothing more; if the key is still red after the row is done, this line comes back. Do not copy it into the
@@ -211,11 +211,11 @@
     is likely wrong. Which column to fix is the operator's hand (box 3): the tab that sees it asks
     with 'tabs deck ask'
 
-@ load: | ^load: WARN (stop|narrow) | state
-  - load WARN stop / narrow -> the machine is over its load line now. Say it in the briefing with the top bundles the
-    line names. The Bash hook stops new tests and builds while it lasts (narrow lets one through when no tab runs a
-    heavy bundle), so start reading and writing work first, not a test or a build. A tab named among the top bundles
-    decides now, in this session, whether to stop its bundle, lower its parallel or write why it goes on
+@ load: | ^load: WARN stop | state
+  - load WARN stop -> the machine's memory pressure is over its load line now. Say it in the briefing with the top
+    bundles the line names. The Bash hook stops new tests and builds while it lasts, so start reading and writing work
+    first, not a test or a build. A tab named among the top bundles decides now, in this session, whether to stop its
+    bundle, lower its parallel or write why it goes on
 
 @ load: | long>
   - load long>Nm -> a heavy bundle of a tab has run longer than the line's age. The tab named on the line (and its
@@ -225,8 +225,7 @@
 @ load: | ^load: UNKNOWN \(the load watch
   - load UNKNOWN (the load watch wrote no fresh state) -> the client's load watch has not written the machine's state
     within its stale minutes (it stalled, or it is not running). The values on the line are measured now. While it
-    lasts the Bash hook does not stop on the watch's state: with an old state file it stops a test or a build only
-    when the machine's own one-minute load is over the line, and with no state file it stops nothing. Say so in the
+    lasts the Bash hook stops no test or build (an old or missing state file is read as under the line). Say so in the
     briefing, read the values yourself before a test or a build, and tell the client's tab
     when it does not come back
 
@@ -240,7 +239,7 @@
   - leftovers -> repos this tab's work left open (branches, worktrees, dirty trees). 'python3 {root}/.tooling/work/plan_run.py
     leftovers --no-pr' lists each one. Settle yours before ending: finish or delete a branch that landed, remove its
     worktree, commit or discard what you made dirty; one that belongs to another tab goes to that tab in a Deck
-    subtask. What stays red is shown to the next start of this tier
+    task it holds. What stays red is shown to the next start of this tier
   - a branch or worktree kept on purpose is not left red: write it in '[[leftovers.keep]]' of .tooling/work/plan-run.toml
     with the reason and the condition that ends it (plan-run.toml.example shows the fields)
 
@@ -257,7 +256,7 @@
 
 @ unresolved: | ^unresolved: .+ \d+ 回の締めで続く
   - unresolved <key> N 回 -> the line named by <key> was red at this close and the one before it, and nobody settled
-    it. In this close, either fix it, or hand it to its owner in a Deck subtask and bind the two with
+    it. In this close, either fix it, or hand it to its owner in a Deck task it holds and bind the two with
     'python3 {root}/.tooling/startup/unresolved.py route <key> <Deck row id>' (a key already in an open row is bound to
     that row). While the row is not done the line becomes 'unresolved: <key> routed <id> (<state>)', which
     needs nothing more; if the key is still red after the row is done, this line comes back. Do not copy it into the
@@ -270,7 +269,7 @@
 @ tier_check: | failed
   - tier_check <tier>/<script> failed -> a startup check this tier keeps in <tier>/.tooling/startup/local.d/ ended with
     an error (the last line of its error output is in the brackets). Fix its cause in this close, or the script
-    when the script itself is wrong; when the cause is another tab's, hand it over in a Deck subtask
+    when the script itself is wrong; when the cause is another tab's, hand it over in a Deck task it holds
 
 @ others: | .
   - others: lines -> warnings whose owner is another tier (the name in 'owner', or '(別の境界)' when this tab

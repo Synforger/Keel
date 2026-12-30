@@ -91,14 +91,14 @@ AGENT_TIER=tiers/op start 2026-12-08T09:00 "${OP_UNKNOWN}"
 check "印の無い決まりに当たる同じ頭の行は続けば出る" has "unresolved: operator_deck 2 回の起動で続く (最初 12-07)"
 
 # --- 今の機械の状態の写しの印 (= `state`) の決まりにだけ当たる負荷の行は数えない ---
-LOAD_NARROW="load: WARN narrow 1m=19.5 cores=8 tab_load=0.9 outside=3.0 heavy_bundles=0"
+LOAD_STOP_EARLIER="load: WARN stop 1m=19.5 cores=8 tab_load=0.9 outside=3.0 heavy_bundles=0"
 LOAD_STOP="load: WARN stop 1m=30.0 cores=8 tab_load=0.9 outside=9.0 heavy_bundles=0"
-AGENT_TIER=tiers/st start 2026-12-05T09:00 "${LOAD_NARROW}"
+AGENT_TIER=tiers/st start 2026-12-05T09:00 "${LOAD_STOP_EARLIER}"
 AGENT_TIER=tiers/st start 2026-12-06T09:00 "${LOAD_STOP}"
 check "線の上の負荷の行は 2 回続いても出ない" [ -z "${out}" ]
 # 同じ load の頭でも、 印の無い決まりに当たる行 (長い束・2 つの UNKNOWN) は続けば出る
 number=0
-for line in "load: WARN narrow 1m=19.5 cores=8 heavy_bundles=1 long>30m (ses_a)" \
+for line in "load: WARN stop 1m=19.5 cores=8 heavy_bundles=1 long>30m (ses_a)" \
     "load: UNKNOWN (the load watch wrote no fresh state) 1m=3.0 cores=8" \
     "load: UNKNOWN (the answer has no machine_load part with a state; an older client)"; do
     number=$((number + 1))

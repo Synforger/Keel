@@ -1,6 +1,6 @@
-"""操作者が担当の Deck の行 (= `tabs deck ask` の問い) の 1 行 `operator_deck:` を作る。
+"""操作者が担当の Deck の行 (= 「やる」 の行) の 1 行 `operator_deck:` を作る。
 
-`tabs deck list --assignee operator --level subtask --state open --json` を読む。 `tabs` の命令が無い (= client のタブの外)
+`tabs deck list --assignee operator --state open --json` を読む。 `tabs` の命令が無い (= client のタブの外)
 時は None、 答えない・読めない時は `operator_deck: UNKNOWN (理由)`。 呼ぶ命令は環境変数 `OPERATOR_DECK_TABS` で差し替えられる
 (既定は lib/client_tabs.py が選ぶ client の `tabs`。 試験が作り物を渡すため)。 呼ぶのは startup/deck_lines.py と work/plan_run.py の status
 (= 進みの木の頭に出す)。 試験は tests/test-deck-lines.sh と tests/test-plan-run.sh。
@@ -14,7 +14,7 @@ from client_tabs import client_tabs
 
 LINE_HEAD = "operator_deck:"
 TIMEOUT_SECONDS = 15
-LIST_WORDS = ["deck", "list", "--assignee", "operator", "--level", "subtask", "--state", "open", "--json"]
+LIST_WORDS = ["deck", "list", "--assignee", "operator", "--state", "open", "--json"]
 
 
 def operator_line() -> str | None:

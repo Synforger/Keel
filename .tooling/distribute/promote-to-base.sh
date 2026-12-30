@@ -39,7 +39,7 @@ set -euo pipefail
 #   5. push と PR (= gh pr create) の命令を、 base の folder を書き出した形で出力する
 # =============================================================================
 
-DEFAULT_BASE_URL="${BASE_REPO_URL:-git@github.com:synforger/agent-template.git}"
+DEFAULT_BASE_URL="${BASE_REPO_URL:-git@github.com:Synforger/Keel.git}"
 BASE_BRANCH="${BASE_BRANCH:-develop}"
 
 usage() {

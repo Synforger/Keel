@@ -1,4 +1,4 @@
-# agent-template
+# Keel
 
 > 🇯🇵 日本語版: [README.ja.md](README.ja.md)
 
@@ -38,7 +38,7 @@ agent-template/
 │   ├── local-ci/test-promote-to-base.sh # promote-to-base.sh against a fake base and derivation
 │   ├── repo/                          # this repository's declarations and values: contract table, docs-check exceptions, versions
 │   ├── runners/run_scripts.py         # runs the test scripts under a time limit each, naming the slowest 10
-│   └── template/                      # takes the files shared with Synforger/personal-template and refuses hand edits of them
+│   └── template/                      # takes the files shared with Synforger/Cubit and refuses hand edits of them
 ├── .synced-paths.txt                  # the paths shipped down to derivations
 └── src/                               # ★ what a derived agent receives
     ├── CLAUDE.template.md             # becomes the derivation's CLAUDE.md (persona)
@@ -86,8 +86,8 @@ Everything under `src/` is the derived agent's content; everything at the root o
 ## Spinning up a derivation
 
 ```bash
-git clone git@github.com:synforger/agent-template.git
-cd agent-template
+git clone git@github.com:Synforger/Keel.git
+cd Keel
 ./.tooling/init-new-agent.sh ~/path/to/<new-agent>
 ```
 
@@ -151,7 +151,7 @@ The template ships only these; below this floor the machinery stops working.
 - `.claude/skills/automation-machinery/SKILL.md` — operational truth for `.tooling/*`
 - `.claude/skills/rule-registry/SKILL.md` — the ledger and hit-record format the checks verify against
 
-The template also ships the skills every agent shares: `sub-agent`, `explainer-pages`, `public-repo`, `review-rules`, `base-sync`, `session-end`, `implementation-plan`, `external-implementation`, `code-writing`, `child-tab`, `branch-merge`, `browser-use` and `office-edit`. They are synced like the files above, so every agent receives all of them, and one the template adds later, without listing anything. They name an agent's files by role (the always-loaded files `CLAUDE.md`'s startup steps list) rather than by path, so they fit an agent whose files are named differently. An agent that needs a different version keeps it under another name, or keeps the path out with `!path  # why` in its local `.synced-paths.txt`.
+The template also ships the skills every agent shares: `sub-agent`, `explainer-pages`, `public-repo`, `review-rules`, `base-sync`, `session-end`, `implementation-plan`, `external-implementation`, `code-writing`, `child-tab`, `branch-merge`, `browser-use`, `office-edit` and `tier-model`. They are synced like the files above, so every agent receives all of them, and one the template adds later, without listing anything. They name an agent's files by role (the always-loaded files `CLAUDE.md`'s startup steps list) rather than by path, so they fit an agent whose files are named differently. An agent that needs a different version keeps it under another name, or keeps the path out with `!path  # why` in its local `.synced-paths.txt`.
 
 Derivation-specific rules (git conventions, prohibitions, subagent discipline, anything else) go freely into the derivation's `rules/always.md` / `.claude/skills/<name>/SKILL.md`; their content is not synced. Only `rules/base.md`, the rules every agent shares, is. A derivation that does not take it yet keeps it out with `!rules/base.md  # why`, and the start then skips it without a word.
 

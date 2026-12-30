@@ -63,7 +63,7 @@ case "${1:-}" in
         ;;
 esac
 
-DEFAULT_BASE_URL="${BASE_REPO_URL:-git@github.com:synforger/agent-template.git}"
+DEFAULT_BASE_URL="${BASE_REPO_URL:-git@github.com:Synforger/Keel.git}"
 BASE_BRANCH="${BASE_BRANCH:-develop}"
 RECORD_PREFIX="# synced from base: "
 

@@ -1,4 +1,4 @@
-# agent-template
+# Keel
 
 > 🇬🇧 English: [README.md](README.md)
 
@@ -36,7 +36,7 @@ agent-template/
 │   ├── local-ci/synced-paths-check.sh # .synced-paths.txt と出荷する中身の突き合わせ
 │   ├── repo/                          # この repo の宣言と値 (= 約束の表・docs 検査の除外・版)
 │   ├── runners/run_scripts.py         # 試験の script を 1 本ずつ上限つきで流し、遅い 10 本を出す
-│   └── template/                      # Synforger/personal-template と共有する file の取り込みと、手の書き換えの検査
+│   └── template/                      # Synforger/Cubit と共有する file の取り込みと、手の書き換えの検査
 ├── .synced-paths.txt                  # 派生に降ろす path 列挙
 └── src/                               # ★ 派生に降りる中身
     ├── CLAUDE.template.md             # 派生で CLAUDE.md として人格を書く
@@ -83,8 +83,8 @@ agent-template/
 ## 派生の立ち上げ
 
 ```bash
-git clone git@github.com:synforger/agent-template.git
-cd agent-template
+git clone git@github.com:Synforger/Keel.git
+cd Keel
 ./.tooling/init-new-agent.sh ~/path/to/<new-agent>
 ```
 
@@ -146,7 +146,7 @@ agent-template が出荷する rule は以下のみ。 これ未満では機構�
 - `.claude/skills/automation-machinery/SKILL.md` — `.tooling/*` 運用真値
 - `.claude/skills/rule-registry/SKILL.md` — 検査が突き合わせる台帳と発火記録の書式
 
-全エージェント共通の skill も出荷する: `sub-agent` / `explainer-pages` / `public-repo` / `review-rules` / `base-sync` / `session-end` / `implementation-plan` / `external-implementation` / `code-writing` / `child-tab` / `branch-merge` / `browser-use` / `office-edit`。 上と同じく sync で降りるので、 どのエージェントも全部を、 後から足された物も何も列挙せずに受け取る。 エージェントの file は path でなく役割 (= `CLAUDE.md` の開始時の手順が並べる常時 load の file) で名指すので、 file の名前が違うエージェントにも合う。 別の版が要る派生は別名で持つか、 手元の `.synced-paths.txt` に `!path  # 理由` を書いて外す。
+全エージェント共通の skill も出荷する: `sub-agent` / `explainer-pages` / `public-repo` / `review-rules` / `base-sync` / `session-end` / `implementation-plan` / `external-implementation` / `code-writing` / `child-tab` / `branch-merge` / `browser-use` / `office-edit` / `tier-model`。 上と同じく sync で降りるので、 どのエージェントも全部を、 後から足された物も何も列挙せずに受け取る。 エージェントの file は path でなく役割 (= `CLAUDE.md` の開始時の手順が並べる常時 load の file) で名指すので、 file の名前が違うエージェントにも合う。 別の版が要る派生は別名で持つか、 手元の `.synced-paths.txt` に `!path  # 理由` を書いて外す。
 
 派生固有の rule (= git 運用 / 禁止事項 / sub-agent 起動規律 / その他) は派生の `rules/always.md` / `.claude/skills/<name>/SKILL.md` に自由に追加。 この実コンテンツは sync 対象外で、 降りるのは全エージェント共通の `rules/base.md` だけ。 まだ受け取らない派生は `!rules/base.md  # 理由` で外し、 その時は起動も黙って飛ばす。
 

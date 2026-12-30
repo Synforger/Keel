@@ -31,6 +31,14 @@
               "command": "f=\"$AGENT_ROOT/.tooling/hooks/close_announce_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
             }
           ]
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/ready_units_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+            }
+          ]
         }
       ],
       "PreToolUse": [

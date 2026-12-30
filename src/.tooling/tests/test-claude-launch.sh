@@ -733,9 +733,24 @@ check "エージェントの claude-tiers.json が normal の model を上書き
 printf '{"models": {"normal": "opus[1m]"}}' > "${T}/agent/templates/claude-tiers.json"
 printf 'おはよう' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "alias 1 語でない上書きは使わず、 型の既定で起動して 1 行言う" \
+check "変種の接尾辞の付いた上書きは使わず、 型の既定で起動して 1 行言う" \
     bash -c "[ \"\$(grep -A1 -xF -- --model '${T}/out/args' | tail -1)\" = fable ] && grep -q 'claude-tiers.json の models' '${T}/out/stderr'"
-rm -f "${T}/agent/templates/claude-tiers.json"
+printf '{"models": {"normal": "claude-opus-5-5"}}' > "${T}/agent/templates/claude-tiers.json"
+printf 'おはよう' > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "版つきの id で書いた段は、 その版で起動する" [ "$(grep -A1 -xF -- --model "${T}/out/args" | tail -1)" = "claude-opus-5-5" ]
+for wrong in 'claude-opus-5-5[1m]' 'opus-5-5' 'claude-opus' 'claude-opus-5-5 --verbose'; do
+    printf '{"models": {"normal": "%s"}}' "${wrong}" > "${T}/agent/templates/claude-tiers.json"
+    printf 'おはよう' > "${T}/msg"
+    launch --first-message-file "${T}/msg"
+    check "版つきの id の形でない上書き (${wrong}) は使わない" [ "$(grep -A1 -xF -- --model "${T}/out/args" | tail -1)" = "fable" ]
+done
+mkdir -p "${T}/agent/tiers/widget"
+printf '{"models": {"normal": "claude-opus-5-5[1m]", "tiers/widget": "claude-opus-5-5"}}' > "${T}/agent/templates/claude-tiers.json"
+printf '%s\n<session-rollover phase="start">\ntier=tiers/widget\nmode=continue\n</session-rollover>' "${ROLLED}" > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "ほかの段の書き間違いは、 正しく書いた段の版を変えない" [ "$(grep -A1 -xF -- --model "${T}/out/args" | tail -1)" = "claude-opus-5-5" ]
+rm -rf "${T}/agent/templates/claude-tiers.json" "${T}/agent/tiers/widget"
 
 # --- 子のタブの起動の設定 (= templates/claude-child.json) ----------------------------------
 
@@ -797,6 +812,22 @@ check "env で階層を上書きしない" has "${T}/out/env" "AGENT_TIER=normal
 check "env で番人の folder を上書きしない" lacks "${T}/out/env" "GUARD_WORK_FOLDER=/"
 check "env で API の鍵を足さない" has "${T}/out/env" "ANTHROPIC_API_KEY=unset"
 check "決まった頭でない env は渡す" has "${T}/out/env" "CHILD_PROFILE_ENV=1"
+
+# 階層の表の child_models は、 その段の子の既定の model に代わる (= 親が選んだ model はその上に効く)
+setup
+profile
+printf '{"models": {"normal": "opus"}, "child_models": {"normal": "claude-sonnet-5"}}' > "${T}/agent/templates/claude-tiers.json"
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "child_models に在る段の子は、 その版で起動する" [ "$(after --model)" = "claude-sonnet-5" ]
+child_msg $'model=haiku\n'
+launch --child --first-message-file "${T}/msg"
+check "child_models が在っても、 親が選んだ model を採る" [ "$(after --model)" = "haiku" ]
+printf '{"child_models": {"normal": "Sonnet 5"}}' > "${T}/agent/templates/claude-tiers.json"
+child_msg ''
+launch --child --first-message-file "${T}/msg"
+check "形の違う child_models は使わず、 子の表の既定で起動する" [ "$(after --model)" = "sonnet" ]
+rm -f "${T}/agent/templates/claude-tiers.json"
 
 REAL_PROFILE="${TOOLING}/../templates/claude-child.json"
 if [ -f "${REAL_PROFILE}" ]; then

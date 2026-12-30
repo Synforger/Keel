@@ -26,8 +26,9 @@ from pathlib import Path
 
 PLATFORM_ROOT = Path(os.environ.get("AGENT_PLATFORM_ROOT") or Path.home() / "agent-platform")
 COMMAND = PLATFORM_ROOT / "manifest" / "bin" / "platform"
-# 実測は 0.2〜2 秒。 常駐への問い合わせが詰まった時に起動を待たせない上限
-TIMEOUT_SEC = 20
+# 静かな時の実測は 0.2〜2 秒で、 CPU が埋まっている時は 20 秒を超える。 呼ぶのは常駐の測りだけで人は待たないので、
+# 測り全体の締め切り (resident-checks.sh の 240 秒) の内で長く待つ
+TIMEOUT_SEC = 90
 SUMMARY = re.compile(r"^check: (clean|(\d+) problem\(s\))$")
 COUNT_PREFIX = "template drift:"
 

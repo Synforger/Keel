@@ -23,7 +23,9 @@ case "$1 $2" in
     "api repos/{owner}/{repo}/contents/.github/workflows") echo .github/workflows/ci.yml ;;
     "api repos/{owner}/{repo}/contents/.github/workflows/ci.yml") echo "on: pull_request" ;;
     "pr view") if [[ "$*" == *headRefName* ]]; then echo "7 main topic"; else echo 7; fi ;;
-    "pr checks") if [ -n "${FAKE_PASS:-}" ]; then echo '[{"name":"gates","bucket":"pass"}]'; exit 0; fi
+    "run list") echo "${FAKE_GOING:-0}" ;;
+    "pr checks") if [ -n "${FAKE_CHECKS:-}" ]; then echo "${FAKE_CHECKS}"; exit 0; fi
+                 if [ -n "${FAKE_PASS:-}" ]; then echo '[{"name":"gates","bucket":"pass"}]'; exit 0; fi
                  echo "${FAKE_ERROR}" >&2; exit 1 ;;
     "api repos/{owner}/{repo}/commits/7/check-runs") echo "${FAKE_HEAD_CHECKS:-0}" ;;
     "api repos/{owner}/{repo}/commits/7/status") echo 0 ;;
@@ -51,6 +53,28 @@ out="$(FAKE_PASS=1 FAKE_HEAD_CHECKS=0 land "")"; code=$?
 check "先頭の sha に検査が無い間は前の先頭の pass で merge しない (exit ${code}、 merge $(merges) 回)" "$([ "${code}" -eq 1 ] && [ "$(merges)" = 0 ] && [[ "${out}" == *"did not finish"* ]]; echo $?)"
 out="$(FAKE_PASS=1 FAKE_HEAD_CHECKS=4 land "")"
 check "先頭の sha に検査が在って全部通れば merge へ進む (merge $(merges) 回): ${out}" "$([ "$(merges)" -ge 1 ]; echo $?)"
+
+# API の上限に当たった時: 「検査なし」 と読まず、 読めなかったと言って訊き直す
+out="$(land "HTTP 403: API rate limit exceeded for user ID 1")"; code=$?
+check "API の上限では「検査なし」 と言わず、 読めなかったと言う (exit ${code}、 読み $(asked) 回): ${out}" \
+    "$([ "${code}" -eq 1 ] && [ "$(asked)" -gt 1 ] && [[ "${out}" == *"gh could not read the checks of #7"*"rate limit"* ]] && [[ "${out}" != *"no check was ever reported"* ]]; echo $?)"
+check "API の上限の間は workflow も数えない" "$(! grep -q 'contents/.github/workflows' "${WORK}/calls"; echo $?)"
+
+# 既定の間隔で訊く回数: sleep を作り物にして、 眠った秒の合計と gh を呼んだ回数から 1 時間あたりを出す
+mkdir -p "${WORK}/bin"
+printf '#!/bin/bash\necho "$1" >> "%s/slept"\n' "${WORK}" > "${WORK}/bin/sleep"
+chmod +x "${WORK}/bin/sleep"
+hourly() {  # hourly <gh の答えを決める環境変数...> - 1 時間待つ PR 1 本が gh を呼ぶ回数
+    : > "${WORK}/calls"; : > "${WORK}/slept"
+    (cd "${WORK}" && env -u PR_LAND_INTERVAL "$@" PATH="${WORK}/bin:${PATH}" FAKE_CALLS="${WORK}/calls" PR_LAND_GH="${WORK}/gh" PR_LAND_TIMEOUT=3600 \
+        bash "${LAND}" 7 >/dev/null 2>&1)
+    wc -l < "${WORK}/calls" | tr -d ' '
+}
+times="$(hourly FAKE_CHECKS='[{"name":"gates","bucket":"pending"}]' FAKE_ERROR=)"
+check "既定の間隔では、 検査を 1 時間待っても gh を呼ぶのは 300 回以下 (${times} 回)" "$([ "${times}" -gt 20 ] && [ "${times}" -le 300 ]; echo $?)"
+times="$(hourly FAKE_PASS=1 FAKE_GOING=1 FAKE_ERROR=)"
+check "載った検査が通って run を待つ間も 300 回以下 (${times} 回)" "$([ "${times}" -gt 20 ] && [ "${times}" -le 300 ]; echo $?)"
+check "最初の 1 分は短い間隔で見る (最初の間隔 $(head -1 "${WORK}/slept") 秒)" "$([ "$(head -1 "${WORK}/slept")" -le 5 ]; echo $?)"
 
 if [ "${fails}" -eq 0 ]; then
     echo "PASS: ${cases} cases"

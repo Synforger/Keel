@@ -63,11 +63,13 @@ case "$1 $2" in
             [ -f "${S}/merge-runs" ] || exit 0
             m=$(cat "${S}/mn" 2>/dev/null || echo 0); m=$((m + 1)); echo "${m}" > "${S}/mn"
             line="$(sed -n "${m}p" "${S}/merge-runs")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/merge-runs")"
+            [ "${line}" = unread ] && { echo "HTTP 403: API rate limit exceeded" >&2; exit 1; }
             echo "${line}"; exit 0
         fi
         [ -f "${S}/runs" ] || { echo 0; exit 0; }
         r=$(cat "${S}/rn" 2>/dev/null || echo 0); r=$((r + 1)); echo "${r}" > "${S}/rn"
         line="$(sed -n "${r}p" "${S}/runs")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/runs")"
+        [ "${line}" = unread ] && { echo "HTTP 403: API rate limit exceeded" >&2; exit 1; }
         echo "${line}" ;;
     "pr merge")
         if [ -f "${S}/merge.err" ]; then cat "${S}/merge.err" >&2; exit 1; fi
@@ -184,6 +186,24 @@ printf '%s\n' 1 1 0 > "${FAKE_GH}/runs"
 out="$(land 7)"; code=$?
 check "載った検査が通っても、 run が終わるまで待ってから merge する (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^run list')" = 3 ]; echo $?)"
+
+# --- 先頭の run の読みが落ちた (= API の上限): 「走っている物は無い」 と読まずに訊き直す ---
+scene runs-unread yes "${PASS}"
+printf '%s\n' unread 1 0 > "${FAKE_GH}/runs"
+out="$(land 7)"; code=$?
+check "run の読みが落ちた回は通ったと読まず、 読めてから merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^run list')" = 3 ]; echo $?)"
+
+# --- 載っているのが飛ばした検査だけ: まだ登録されていないと読んで待つ ---
+SKIPPED='[{"bucket":"skipping","name":"gates"}]'
+scene skipped-first yes "${SKIPPED}" "${SKIPPED}" '[{"bucket":"skipping","name":"gates"},{"bucket":"pass","name":"gates (1/2)"}]'
+out="$(land 7)"; code=$?
+check "飛ばした検査だけの間は待ち、 通った検査が載ってから merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^pr checks')" = 3 ]; echo $?)"
+scene skipped-only yes "${SKIPPED}"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "飛ばした検査だけのまま上限に達したら merge せず、 そう言う (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"only skipped checks were reported on #7"* ]]; echo $?)"
 
 # --- 検査がまだ登録されていない → 走っている → 通った: 通ってから 1 回だけ merge する ---
 # (= workflow は workflow_dispatch だけの 1 本と本文を読めない 1 本。 読めない本文は検査を作ると数え、 公開の repo でも止めずに待つ)
@@ -702,6 +722,20 @@ again_scene kick-red pending fail
 out="$(land 7)"; code=$?
 check "run が赤なら 2 回目を起こさず、 理由を 1 行言い、 merge は進める (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"${NOT_AGAIN} a run on ${MERGE:0:7} did not pass"* ]]; echo $?)"
+
+again_scene kick-cancelled pending cancelled
+out="$(land 7)"; code=$?
+check "run が打ち切られただけなら「通らなかった」 と言わず、 2 回目は起こさない (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"${NOT_AGAIN} the runs on ${MERGE:0:7} were cancelled"* ]] && [[ "${out}" != *"did not pass"* ]]; echo $?)"
+
+again_scene kick-unread unread pending pass
+out="$(land 7)"; code=$?
+check "merge の後の run の読みが落ちたら訊き直し、 済んでから 2 回目を起こす (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 2 ] && [ "$(reads)" = 3 ]; echo $?)"
+again_scene kick-unreadable unread
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "merge の後の run をずっと読めなければ「run が来ない」 と言わない (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(KICKS)" = 1 ] && [[ "${out}" == *"${NOT_AGAIN} gh could not read the runs on ${MERGE:0:7}"* ]] && [[ "${out}" != *"no run was reported"* ]]; echo $?)"
 
 again_scene kick-slow pending
 out="$(TIMEOUT=3 land 7)"; code=$?

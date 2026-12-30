@@ -17,7 +17,8 @@
 #
 # やること:
 #   0. その番号の PR が対象の repo (= 名指した repo、 無ければ今いる folder の repo) に無ければ、 待たずに止まる
-#   1. 検査が 1 つ以上登録され、 全部が終わるまで待つ。 1 つでも落ちていれば止まる (= merge しない)。
+#   1. 検査が 1 つ以上登録され、 全部が終わるまで待つ。 1 つでも落ちていれば止まる (= merge しない)。 飛ばした検査だけの間は、
+#      走る検査がまだ登録されていないと読んで待つ。 gh が読めなかった回 (= API の上限など) は「検査なし」 と数えず、 1 行言って訊き直す。
 #      通った時は `pr-land: #<n> checks passed (<数>) after <待った秒>s`、 落ちて止まる時も `after <待った秒>s` を添える
 #      (= 待ちが妥当かを、 出力だけを読むタブが決められるように)。 待ちが WAIT_BREAKDOWN_SEC (= 60 秒) を超えた通った時だけ、
 #      続けて `pr-land: #<n> the checks that took longest: <名前> <秒>s, ...` を、 検査ごとの startedAt から completedAt までの
@@ -67,14 +68,15 @@
 #      なるまで待ち (= 上限は PR_LAND_TIMEOUT。 run が 1 本も来ない時は 60 秒 (= PR_LAND_TIMEOUT が短ければそれ) で切る。 待ちが
 #      WAIT_BREAKDOWN_SEC を超えたら `pr-land: waited <秒>s for the runs on <merge の commit の 7 桁>` と言う)、 全部通ったら
 #      この機械をもう 1 回起こして `pr-land: kicked the platform update again after the checks of <merge の commit の 7 桁>` と言う。
-#      木が同じ時は、 PR で緑だった木がそのまま取られるので待たない。 run が赤の時・上限で切れた時・run が来ない時・木を読めない時・2 回目の命令が落ちた時は
+#      木が同じ時は、 PR で緑だった木がそのまま取られるので待たない。 run が赤の時・打ち切られた時・上限で切れた時・run が来ない時・run を読めない時・木を読めない時・2 回目の命令が落ちた時は
 #      起こさず `pr-land: platform update not kicked again: <理由>` の 1 行を言う。 どの場合も merge と後の手は止めない
 #      相手へも、 この機械の 2 回目の起こしと同じ時に 1 回起こし直し
 #      `pr-land: kicked the platform update on <名前> again after the checks of <7 桁>` (起こせなければ `peer update not kicked again: <名前>: <理由>`) と言う
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
-# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒、 既定 2。 検査の終わりから merge までの待ちを縮めるため。 1 本の待ちは 1 分前後で API を 100 回以下しか呼ばない)
+# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 60 秒は 5 秒、 その後は 30 秒、 gh が読めなかった後は 60 秒。
+#   API の上限は口座ごとに 1 時間 5,000 回で全部のタブが分け合うので、 1 本が 1 時間に呼ぶ回数を 300 以下に保つ)
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
 #   差し替えた時は plist の有無を見ない) / PR_LAND_PEER_KICK (= もう 1 台を起こす代わりに呼ぶコマンド。 既定は `tabs peer-update`。
@@ -111,7 +113,16 @@ if [ -n "${repo}" ]; then
 fi
 
 TIMEOUT="${PR_LAND_TIMEOUT:-900}"
-INTERVAL="${PR_LAND_INTERVAL:-2}"
+# 見に行く間隔の秒 (= 待ちの最初の WAIT_BREAKDOWN_SEC の間・その後・gh が読めなかった後)
+EARLY_INTERVAL=5
+LATE_INTERVAL=30
+UNREAD_INTERVAL=60
+pause_sec() {   # pause_sec <これまで待った秒> <今の読み>
+    if [ -n "${PR_LAND_INTERVAL:-}" ]; then echo "${PR_LAND_INTERVAL}"
+    elif [ "$2" = unread ]; then echo "${UNREAD_INTERVAL}"
+    elif [ "$1" -lt "${WAIT_BREAKDOWN_SEC}" ]; then echo "${EARLY_INTERVAL}"
+    else echo "${LATE_INTERVAL}"; fi
+}
 if [ -n "${PR_LAND_GH:-}" ]; then
     read -r -a GH <<< "${PR_LAND_GH}"
 elif command -v direnv >/dev/null 2>&1 && direnv exec . true >/dev/null 2>&1; then
@@ -120,6 +131,16 @@ else
     GH=(gh)
 fi
 gh_() { "${GH[@]}" "$@" 2>/dev/null; }
+gh_err="$(mktemp)"
+trap 'rm -f "${gh_err}"' EXIT
+# gh の答えを出す。 読めなかった時 (= API の上限・網の切れ) は 1 で返り、 空の答えと分ける。 この口座に読む権限が無い時は
+# 訊き直しても読めないので、 空の答えとして 0 で返る
+ask_gh() {
+    "${GH[@]}" "$@" 2>"${gh_err}" && return 0
+    grep -qE "Resource not accessible|HTTP 404" "${gh_err}"
+}
+# gh の stderr の最後の 1 行 (= direnv が出す読み込みの行は除く)
+last_error_line() { printf '%s\n' "$1" | grep -v 'direnv: ' | sed '/^[[:space:]]*$/d' | tail -n 1; }
 # `gh repo view` だけは GH_REPO を読まないので、 名指した repo を引数で渡す
 repo_view() { gh_ repo view ${repo:+"${repo}"} "$@"; }
 if [ -n "${PR_LAND_CLOCK:-}" ]; then read -r -a CLOCK <<< "${PR_LAND_CLOCK}"; else CLOCK=(date +%s); fi
@@ -215,15 +236,15 @@ check_expectations() {
     stop "#${pr} ${why:-the expectations of its tests could not be judged} (not merged)"
 }
 check_expectations
-# PR の先頭の commit に付いた workflow の run のうち、 まだ終わっていない数 (= 読めなければ空)。 前の job の出力で後から
+# PR の先頭の commit に付いた workflow の run のうち、 まだ終わっていない数 (= 読めなければ 1 で返る)。 前の job の出力で後から
 # 登録される job (matrix) は、 登録の前は検査に載らないが、 その run は全部の job が終わるまで completed にならない
-runs_going() { gh_ run list --commit "${pinned}" --json status -q '[.[] | select(.status != "completed")] | length'; }
-# 固定した先頭の commit に付いた検査 (check run と commit の status) の数 (= 読めなければ空)。 push の直後は、 GitHub が新しい
+runs_going() { ask_gh run list --commit "${pinned}" --json status -q '[.[] | select(.status != "completed")] | length'; }
+# 固定した先頭の commit に付いた検査 (check run と commit の status) の数 (= 読めなければ 1 で返る)。 push の直後は、 GitHub が新しい
 # 先頭の検査を登録する前に `gh pr checks` が前の先頭の結果を返すので、 先頭の sha の検査が 0 の間は通ったと読まない
 checks_on_pinned() {
     local runs statuses
-    runs="$(gh_ api "repos/{owner}/{repo}/commits/${pinned}/check-runs" -q .total_count 2>/dev/null)" || return 0
-    statuses="$(gh_ api "repos/{owner}/{repo}/commits/${pinned}/status" -q .total_count 2>/dev/null)" || statuses=0
+    runs="$(ask_gh api "repos/{owner}/{repo}/commits/${pinned}/check-runs" -q .total_count)" || return 1
+    statuses="$(ask_gh api "repos/{owner}/{repo}/commits/${pinned}/status" -q .total_count)" || return 1
     [[ "${runs}" =~ ^[0-9]+$ ]] || return 0
     [[ "${statuses}" =~ ^[0-9]+$ ]] || statuses=0
     echo $((runs + statuses))
@@ -240,15 +261,15 @@ waited=0
 wait_started="$(now_sec)"
 checks_wait_sec=""
 elapsed_sec() { echo $(($(now_sec) - wait_started)); }
-checks_err="$(mktemp)"
-trap 'rm -f "${checks_err}"' EXIT
+skipped_only=""
+unread_said=""
 while [ "${waiting}" = 1 ]; do
-    verdict="$("${GH[@]}" pr checks "${pr}" --json name,bucket 2>"${checks_err}" | python3 -c '
+    verdict="$("${GH[@]}" pr checks "${pr}" --json name,bucket 2>"${gh_err}" | python3 -c '
 import json, sys
 try:
     checks = json.load(sys.stdin)
 except ValueError:
-    checks = []
+    print("unread"); sys.exit()
 buckets = [c.get("bucket") for c in checks]
 bad = [c.get("name", "?") for c in checks if c.get("bucket") in ("fail", "cancel")]
 if bad:
@@ -257,27 +278,41 @@ elif not buckets:
     print("none")
 elif "pending" in buckets:
     print("pending")
+elif "pass" not in buckets:
+    print("skipped")
 else:
     print("pass %d" % len(buckets))
 ')"
+    # 答えが JSON でないのは、 検査がまだ無い時 (= gh はそう言って落ちる) か、 読めなかった時
+    if [ "${verdict}" = unread ] && { ! grep -v 'direnv: ' "${gh_err}" | grep -q '[^[:space:]]' || grep -q "no checks reported" "${gh_err}"; }; then
+        verdict="none"
+    fi
+    # 飛ばした検査だけなら、 走る検査はまだ登録されていない (= push の側の workflow が先に飛ばした物だけを載せる)
+    skipped_only=""
+    [ "${verdict}" = skipped ] && { skipped_only=1; verdict="pending"; }
     case "${verdict}" in
         pass*)
-            # 載っている検査が全部通っても、 run が走っていれば後から検査が足される (= 読めない時は検査だけで決める)
-            # 載っている検査が前の先頭の物なら、 先頭の sha にはまだ検査が無い (= 読めない時は今までどおり検査で決める)
-            going="$(runs_going)"
-            on_head="$(checks_on_pinned)"
-            if [ "${going:-0}" = "0" ] && [ "${on_head:-1}" != "0" ]; then
+            # 載っている検査が全部通っても、 run が走っていれば後から検査が足される (= 読む権限が無い時は検査だけで決める)
+            # 載っている検査が前の先頭の物なら、 先頭の sha にはまだ検査が無い (= 読む権限が無い時は今までどおり検査で決める)
+            if ! going="$(runs_going)"; then verdict="unread"
+            elif [ "${going:-0}" != "0" ]; then verdict="pending"
+            elif ! on_head="$(checks_on_pinned)"; then verdict="unread"
+            elif [ "${on_head:-1}" = "0" ]; then verdict="pending"
+            else
                 checks_wait_sec="$(elapsed_sec)"
                 echo "pr-land: #${pr} checks passed (${verdict#pass }) after ${checks_wait_sec}s"
                 say_longest_checks "${checks_wait_sec}"; break
-            fi
-            verdict="pending" ;;
+            fi ;;
         fail*) stop "a check failed on #${pr}: ${verdict#fail } after $(elapsed_sec)s (not merged)" ;;
     esac
     # 読めない token は待っても読めない (= 「検査なし」 として上限まで待たない)
-    if grep -q "Resource not accessible" "${checks_err}"; then
+    if [ "${verdict}" = unread ] && grep -q "Resource not accessible" "${gh_err}"; then
         stop "gh could not read the checks of #${pr} (not merged): this account's token may not read them.
   Run it with PR_LAND_GH (e.g. PR_LAND_GH=gh with GH_TOKEN) set to an account that can"
+    fi
+    if [ "${verdict}" = unread ] && [ -z "${unread_said}" ]; then
+        unread_said=1
+        echo "pr-land: gh could not read the checks of #${pr} ($(last_error_line "$(cat "${gh_err}")")); asking again" >&2
     fi
     # 検査がまだ 1 本も載っていない時だけ、 来るかを数える (= 1 回だけ。 載っていれば数えずに待つ)
     if [ "${verdict}" = "none" ] && [ "${counted}" = 0 ]; then
@@ -286,6 +321,8 @@ else:
         [ "${listening}" = "0" ] && no_check_comes && break
     fi
     if [ "${waited}" -ge "${TIMEOUT}" ]; then
+        [ "${verdict}" = unread ] && stop "gh could not read the checks of #${pr} in ${TIMEOUT}s (not merged): $(last_error_line "$(cat "${gh_err}")")"
+        [ -n "${skipped_only}" ] && stop "only skipped checks were reported on #${pr} in ${TIMEOUT}s, and none that ran (not merged)"
         # 衝突のある PR には GitHub が pull_request の run を立てない (= Actions の切り替えでは直らない)
         if [ "${verdict}" = "none" ] && [ "$("${GH[@]}" pr view "${pr}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null)" = "DIRTY" ]; then
             stop "no check was ever reported on #${pr} in ${TIMEOUT}s (not merged): the PR conflicts with its base,
@@ -300,8 +337,9 @@ else:
   then the same with '-F enabled=true' and the allowed_actions it had), then push to the PR again"
         stop "the checks on #${pr} did not finish in ${TIMEOUT}s (not merged)"
     fi
-    sleep "${INTERVAL}"
-    waited=$((waited + INTERVAL + 1))
+    pause="$(pause_sec "${waited}" "${verdict}")"
+    sleep "${pause}"
+    waited=$((waited + pause + 1))
 done
 
 [ -n "${checks_wait_sec}" ] || checks_wait_sec="$(elapsed_sec)"
@@ -313,8 +351,6 @@ read_state() {
     read -r state base commit head_at head <<< "${landed}"
     [ "${commit:-}" = "-" ] && commit=""
 }
-# gh の stderr の最後の 1 行 (= direnv が出す読み込みの行は除く)
-last_error_line() { printf '%s\n' "$1" | grep -v 'direnv: ' | sed '/^[[:space:]]*$/d' | tail -n 1; }
 now="$(gh_ pr view "${pr}" --json headRefOid -q .headRefOid)"
 [ "${now}" = "${pinned}" ] || stop "the head of #${pr} moved from ${pinned:0:7} to ${now:0:7} during the wait (not merged).
   Run pr-land again to await the checks of the new head"
@@ -413,27 +449,31 @@ kick_peers_again() {
 }
 
 # commit に付いた Actions の run の今の姿を 1 語で言う (= none: 1 本も無い・読めない / pending: 終わっていない run が在る /
-# fail: 全部終わって、 緑でも skipped でも neutral でもない run が在る / pass: 全部終わって緑)
+# fail: 全部終わって、 緑でも skipped でも neutral でも cancelled でもない run が在る /
+# cancelled: 全部終わって、 赤は無く、 打ち切られた run が在る (= 後の merge が前の run を打ち切る設定で起きる) / pass: 全部終わって緑)
 COMMIT_RUNS_VERDICT='if length == 0 then "none"
     elif any(.[]; .status != "completed") then "pending"
-    elif any(.[]; (.conclusion | IN("success", "skipped", "neutral")) | not) then "fail"
+    elif any(.[]; (.conclusion | IN("success", "skipped", "neutral", "cancelled")) | not) then "fail"
+    elif any(.[]; .conclusion == "cancelled") then "cancelled"
     else "pass" end'
 RUNS_REGISTER_SEC=60
 
-# merge の commit の run が全部終わるまで待ち、 結果を pass・fail・none・timeout の 1 語で出す (= 待つ上限は TIMEOUT。
+# merge の commit の run が全部終わるまで待ち、 結果を pass・fail・cancelled・none・unread・timeout の 1 語で出す (= 待つ上限は TIMEOUT。
 # run が 1 本も来ないまま RUNS_REGISTER_SEC (= TIMEOUT が短ければそれ) 経てば none)
 await_commit_runs() {
-    local sha="$1" waited=0 verdict register="${RUNS_REGISTER_SEC}"
+    local sha="$1" waited=0 verdict pause register="${RUNS_REGISTER_SEC}"
     [ "${TIMEOUT}" -lt "${register}" ] && register="${TIMEOUT}"
     while :; do
-        verdict="$(gh_ run list --commit "${sha}" --json status,conclusion -q "${COMMIT_RUNS_VERDICT}")"
-        case "${verdict:-none}" in
-            pass|fail) echo "${verdict}"; return ;;
+        verdict="$(ask_gh run list --commit "${sha}" --json status,conclusion -q "${COMMIT_RUNS_VERDICT}")" || verdict="unread"
+        verdict="${verdict:-none}"
+        case "${verdict}" in
+            pass|fail|cancelled) echo "${verdict}"; return ;;
             none) [ "${waited}" -ge "${register}" ] && { echo none; return; } ;;
         esac
-        [ "${waited}" -ge "${TIMEOUT}" ] && { echo timeout; return; }
-        sleep "${INTERVAL}"
-        waited=$((waited + INTERVAL + 1))
+        [ "${waited}" -ge "${TIMEOUT}" ] && { [ "${verdict}" = unread ] && echo unread || echo timeout; return; }
+        pause="$(pause_sec "${waited}" "${verdict}")"
+        sleep "${pause}"
+        waited=$((waited + pause + 1))
     done
 }
 
@@ -461,7 +501,9 @@ kick_again_after_checks() {
             fi
             kick_peers_again ;;
         fail) echo "${not_kicked} a run on ${short} did not pass" ;;
+        cancelled) echo "${not_kicked} the runs on ${short} were cancelled before they finished, and none is red (a later merge may have taken their place)" ;;
         none) echo "${not_kicked} no run was reported on ${short}" ;;
+        unread) echo "${not_kicked} gh could not read the runs on ${short} in ${TIMEOUT}s" ;;
         *) echo "${not_kicked} the runs on ${short} did not finish in ${TIMEOUT}s" ;;
     esac
 }

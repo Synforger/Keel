@@ -261,7 +261,7 @@ printf '%s\n' 0 61 > "${FAKE_GH}/clock"; durations lint=12 build=50 unit=31 docs
 out="$(land 7)"; code=$?
 check "60 秒を超えたら merge の後に、 長い順に 3 本だけ言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] \
-        && [[ "${out}" == *"pr-land: #7 checks passed (1) after 61s"$'\n'*"merged into main"*"pr-land: #7 ${LONGEST} build 50s, slow 44s, unit 31s"* ]] && [[ "${out}" != *"lint 12s"* ]]; echo $?)"
+        && [[ "${out}"$'\n' == *"pr-land: #7 checks passed (1) after 61s"$'\n'*"merged into main"*"pr-land: #7 ${LONGEST} build 50s, slow 44s, unit 31s"$'\n'* ]] && [[ "${out}" != *"lint 12s"* ]]; echo $?)"
 
 scene wait-unread yes "${PASS}"
 printf '%s\n' 0 200 > "${FAKE_GH}/clock"
@@ -284,7 +284,7 @@ checks.append({"name": "skipped", "startedAt": "0001-01-01T00:00:00Z", "complete
 open(sys.argv[1], "w").write(json.dumps(checks))
 PY
 out="$(land 7)"
-check "走らなかった検査は外し、 秒を読めた検査だけを言う: ${out}" "$([[ "${out}" == *"pr-land: #7 ${LONGEST} fast 7s"$'\n'* ]] && [[ "${out}" != *"skipped"* ]]; echo $?)"
+check "走らなかった検査は外し、 秒を読めた検査だけを言う: ${out}" "$([[ "${out}"$'\n' == *"pr-land: #7 ${LONGEST} fast 7s"$'\n'* ]] && [[ "${out}" != *"skipped"* ]]; echo $?)"
 
 scene wait-red yes "[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"gates\"}]"
 printf '%s\n' 0 75 > "${FAKE_GH}/clock"; durations gates=70

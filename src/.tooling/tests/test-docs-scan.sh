@@ -62,6 +62,30 @@ check "入れ子の checkout (深い置き場) の .md は検査しない" bash 
 check ".git の無い同じ形の folder の .md は検査する" grep -qF "_wt/plain/README.md: no frontmatter" "${T}/nested.out"
 check "根の .git が file でも根の下の .md は検査する" grep -qF "real/README.md: no frontmatter" "${T}/nested.out"
 
+# 下書き置き場 `_scratch` の中は、 どの検査も歩かない (= 1 つの repo で 57 万個まで積もり、 commit のたびに 14 秒かけて歩いていた)。
+# 歩いていない事は、 中にだけ在る名前を引く参照が切れた参照になる事と、 中の索引と vision と日誌が名指されない事で見る
+W="${T}/scratch"
+mkdir -p "${W}/tiers/A/_scratch/ses_x/journal/2026-12-31" "${W}/journal/2026-12-31" "${W}/notes"
+printf -- '---\ntitle: a\ndescription: a\n---\n`only-in-scratch.md` `_scratch/ses_x/named.md`\n' > "${W}/notes/a.md"
+printf '# x\n' > "${W}/tiers/A/_scratch/ses_x/only-in-scratch.md"
+printf '## 索引\n' > "${W}/tiers/A/_scratch/ses_x/_README.md"
+printf '# no sections\n' > "${W}/tiers/A/_scratch/ses_x/vision.md"
+printf '# no sections\n' > "${W}/tiers/A/vision.md"
+for folder in journal tiers/A/_scratch/ses_x/journal; do
+    printf -- '---\nsession: "09"\ndate: "2026-12-31"\n---\n' > "${W}/${folder}/2026-12-31/session-01.md"
+done
+CHECKS="$(dirname "${SCAN}")"
+python3 "${SCAN}" --root "${W}" > "${T}/scratch.out" 2>&1
+check "下書き置き場にだけ在る名前は、 参照の引き先に数えない" grep -qF "dead link → only-in-scratch.md" "${T}/scratch.out"
+check "下書き置き場を名指す参照は、 切れた参照に数えない" bash -c "! grep -qF 'named.md' '${T}/scratch.out'"
+check "下書き置き場の索引は検査しない" bash -c "! grep -qF '_scratch' '${T}/scratch.out'"
+python3 "${CHECKS}/check-vision-shape.py" "${W}" > "${T}/scratch-vision.out" 2>&1
+check "段の vision は今までどおり検査する" grep -qF "tiers/A/vision.md" "${T}/scratch-vision.out"
+check "下書き置き場の vision は検査しない" bash -c "! grep -qF '_scratch' '${T}/scratch-vision.out'"
+(cd "${W}" && python3 "${CHECKS}/journal-integrity.py") > "${T}/scratch-journal.out" 2>&1
+check "段の日誌は今までどおり検査する" grep -qF "./journal/2026-12-31/session-01.md" "${T}/scratch-journal.out"
+check "下書き置き場の日誌は検査しない" bash -c "! grep -qF '_scratch' '${T}/scratch-journal.out'"
+
 # 経緯の記録の log.md: 日付で足していく記録で頭書きを持たないので、 頭書きの検査に掛けない。 当たるのは 2 つの形だけ:
 # 隣に journal/ が在る log.md (= 段と根) と work/<folder>/log.md (= タスク)。 隣に journal/ の無い log.md は今までどおり掛ける
 L="${T}/logs"

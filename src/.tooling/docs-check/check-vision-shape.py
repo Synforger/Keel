@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from nested_checkouts import walk_tree  # noqa: E402
 from tier_paths import refused_tiers  # noqa: E402
 
 # 節名 -> 段落数の上限
@@ -58,12 +59,10 @@ def sections(text):
 def main():
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
     rows = []
+    # 入口の番人が拒む段の vision は読まない (= 見えない段の節の欠落も path も出さない)
     refused = refused_tiers(root.resolve())
-    for path in sorted(root.rglob("vision.md")):
+    for path in sorted(Path(folder) / "vision.md" for folder, names in walk_tree(str(root), refused) if "vision.md" in names):
         if any(part in SKIP_PARTS for part in path.parts):
-            continue
-        # 入口の番人が拒む段の vision は読まない (= 見えない段の節の欠落も path も出さない)
-        if any((root.resolve() / path.relative_to(root)).is_relative_to(folder) for folder in refused):
             continue
         try:
             text = path.read_text(encoding="utf-8")

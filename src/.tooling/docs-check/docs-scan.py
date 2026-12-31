@@ -29,10 +29,8 @@ from pathlib import Path
 # .tooling/docs-check/ から 2 段上が repo root (= 部品の置き場。 歩く木の根は main で --root に替えられる)
 TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = TOOL_ROOT
-# 道具が自分の cache の folder に置く印の file (Cache Directory Tagging の取り決め。pytest・cargo などが置く)
-CACHE_DIR_TAG = "CACHEDIR.TAG"
 sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
-from nested_checkouts import is_nested_checkout  # noqa: E402
+from nested_checkouts import SCRATCH_DIR, walk_tree  # noqa: E402
 from tier_paths import refused_tiers, tier_prefix  # noqa: E402
 
 # 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 在る時だけ読む
@@ -147,16 +145,7 @@ def collect(local_excludes):
         FAIL の path にも出ない
     """
     md_list, readme_list, basenames = [], [], set()
-    refused = {"./" + folder.relative_to(ROOT).as_posix() for folder in refused_tiers(Path(ROOT))}
-    for dirpath, dirnames, filenames in os.walk("."):
-        # .git は全用途で不要。入れ子の checkout は別の木の写しで、cache の folder は道具が書き出した物で、どちらも本体の文書ではない
-        dirnames[:] = [
-            d for d in dirnames
-            if os.path.join(dirpath, d).replace(os.sep, "/") != "./.git"
-            and os.path.join(dirpath, d).replace(os.sep, "/") not in refused
-            and not is_nested_checkout(os.path.join(dirpath, d))
-            and not os.path.isfile(os.path.join(dirpath, d, CACHE_DIR_TAG))
-        ]
+    for dirpath, filenames in walk_tree(".", refused_tiers(Path(ROOT))):
         for name in filenames:
             path = os.path.join(dirpath, name).replace(os.sep, "/")
             in_tooling = path.startswith("./.tooling/")
@@ -166,7 +155,7 @@ def collect(local_excludes):
                 readme_list.append(path)
             if not name.endswith(".md") or name == "CLAUDE.md" or in_tooling:
                 continue
-            if any(seg in path for seg in ("/journal/", "/drafts/", "/_scratch/", "/_template")):
+            if any(seg in path for seg in ("/journal/", "/drafts/", "/_template")):
                 continue
             if is_history_log(dirpath, name):
                 continue
@@ -306,6 +295,9 @@ def main():
             if any(tok in ref for tok in ("kebab-case", "session-NN", "_template", "YYYY-MM", "0000-", "000X-")):
                 continue
             if ".tooling/_output/" in ref:
+                continue
+            # 下書き置き場はその機械の checkout にだけ在る (= 歩かないので、 在るかは見られない)
+            if f"{SCRATCH_DIR}/" in ref:
                 continue
             if ref.startswith("~/") or ref.startswith("/"):
                 continue

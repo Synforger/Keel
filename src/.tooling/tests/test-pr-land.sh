@@ -49,6 +49,14 @@ cat > "${WORK}/gh" <<'GH'
 S="${FAKE_GH}"
 echo "$*" >> "${S}/calls"
 [ -n "${GH_REPO:-}" ] && echo "${GH_REPO}" >> "${S}/repos"
+# 網の切れ: 命令の頭の 2 語が drops の行と同じ呼びは、 その行を 1 本使って落ちる
+if [ -f "${S}/drops" ]; then
+    d="$(grep -nxF -- "$1 $2" "${S}/drops" | head -n 1 | cut -d: -f1)"
+    if [ -n "${d}" ]; then
+        sed "${d}d" "${S}/drops" > "${S}/drops.next"; mv "${S}/drops.next" "${S}/drops"
+        echo 'Post "https://api.github.com/graphql": operation timed out' >&2; exit 1
+    fi
+fi
 case "$1 $2" in
     "pr checks")
         # 検査ごとの秒 (= startedAt を頼まれた時): durations の file をそのまま答える。 無ければ読めない。 検査の数え (n) は進めない
@@ -432,6 +440,23 @@ check "PR の後に動いた branch は消さない (exit ${code}): ${out}" "$([
 scene unmerged no "${PASS}"
 land 7 >/dev/null
 check "merge されなかった PR の branch は消さない" "$([ -n "$(git ls-remote --heads origin topic)" ]; echo $?)"
+
+# --- 1 回の答えで先を決める読みが網の切れで落ちた: 訊き直し、 読めなければ gh の言った理由で止まる ---
+scene drops-once yes "${PASS}"
+printf '%s\n' "repo view" "repo view" "pr view" "api repos/{owner}/{repo}/actions/workflows" > "${FAKE_GH}/drops"
+out="$(land 7)"; code=$?
+check "待つ前の読みが 1〜2 回落ちても、 訊き直して merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ ! -s "${FAKE_GH}/drops" ]; echo $?)"
+scene drops-repo yes "${PASS}"
+printf '%s\n' "repo view" "repo view" "repo view" > "${FAKE_GH}/drops"
+out="$(land 7)"; code=$?
+check "repo を読めないままなら、 口座のせいにせず gh の言った理由で止まる (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"operation timed out"* ]] && [[ "${out}" != *"may not see"* ]]; echo $?)"
+scene drops-pr yes "${PASS}"
+printf '%s\n' "pr view" "pr view" "pr view" > "${FAKE_GH}/drops"
+out="$(land 7)"; code=$?
+check "PR を読めないままなら、 その番号が無いとは言わずに止まる (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"operation timed out"* ]] && [[ "${out}" != *"has no #7"* ]]; echo $?)"
 
 # --- origin が答えない git の通信: 決めた秒で諦めて 1 行言う (= merge の後の片付けは 0 で終わり、 tag の手は止まる) ---
 # 作り物の git は、 名指された副命令 (= HANG_GIT) だけ答えずに待ち、 ほかは本物へ渡す。 待つ長さは、 上限が効かない時に試験が必ず終わる秒

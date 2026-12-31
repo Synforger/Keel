@@ -18,13 +18,19 @@ def is_red(result: str | None) -> bool:
 
 
 def red_workflows(runs: list[dict]) -> list[str]:
-    """`gh run list` の run (= 1 つの commit の物か、 時刻で起こした物。 新しい順) から、 workflow ごとの最新の run が赤の workflow の名前。
+    """`gh run list` の run (= 1 つの commit の物か、 毎晩の物 = `newest_first`。 新しい順) から、 workflow ごとの最新の run が赤の workflow の名前。
 
     新しい run が古い run の結果を置き換える (= 同じ commit の流し直し・次の晩の回)。"""
     latest: dict[str, dict] = {}
     for run in runs:
         latest.setdefault(run.get("workflowName") or run.get("name") or "?", run)
     return [name for name, run in latest.items() if is_red(run.get("conclusion"))]
+
+
+def newest_first(*run_lists: list[dict]) -> list[dict]:
+    """別々に引いた `gh run list --json …,createdAt` の並びを、 起きた時刻の新しい順の 1 本にする (= `red_workflows` が最新の回で決められるように)。"""
+    runs = [run for run_list in run_lists for run in run_list]
+    return sorted(runs, key=lambda run: run.get("createdAt") or "", reverse=True)
 
 
 def red_pull_requests(pulls: list[dict]) -> list[int]:

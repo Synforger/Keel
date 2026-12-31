@@ -125,6 +125,12 @@ TEST_HEADS = (
 #: `TEST_HEADS` のうち pytest を呼ぶ物と、 試験の名前を集めるだけで流さない pytest の旗
 PYTEST_HEADS = tuple(head for head in TEST_HEADS if head[-1] == "pytest")
 PYTEST_COLLECT_ONLY_FLAGS = ("--collect-only", "--co")
+#: runner → 版か使い方を訊くだけになる旗 (= 付いた段は何も流さない)。 `-v` は pytest では詳しい出力の旗なので入れない
+INQUIRY_FLAGS = {
+    "bats": ("--version", "-v", "--help", "-h"),
+    "pytest": ("--version", "-V", "--help", "-h"),
+    "vitest": ("--version", "-v", "--help", "-h"),
+}
 #: build の頭 (= 値の旗を飛ばした後の並び)。 試験の時間は測らず、 負荷の線で止める重い流しの見分けにだけ使う
 BUILD_HEADS = (
     ("make",),
@@ -388,9 +394,22 @@ def _matches_head(words: list[str], heads: tuple[tuple[str, ...], ...]) -> bool:
     return any(tuple(positional[: len(head)]) == head for head in heads)
 
 
+def _is_inquiry(words: list[str]) -> bool:
+    """1 段の字句が、 試験の runner に版か使い方を訊くだけの命令か (= `--` の後ろは旗と読まない)。"""
+    positional = _positional(words)
+    head = next((head for head in TEST_HEADS if tuple(positional[: len(head)]) == head), None)
+    if head is None or head[-1] not in INQUIRY_FLAGS:
+        return False
+    names = [os.path.basename(word) for word in words]
+    arguments = words[names.index(head[-1]) + 1:]
+    if "--" in arguments:
+        arguments = arguments[:arguments.index("--")]
+    return any(word in INQUIRY_FLAGS[head[-1]] for word in arguments)
+
+
 def _is_test_words(words: list[str]) -> bool:
-    """1 段の字句が、 試験を流す命令か (= 名前を集めるだけの pytest は流さないので偽。 `--` の後ろは旗と読まない)。"""
-    if not _matches_head(words, TEST_HEADS):
+    """1 段の字句が、 試験を流す命令か (= 版か使い方を訊くだけの呼びと、 名前を集めるだけの pytest は流さないので偽。 `--` の後ろは旗と読まない)。"""
+    if not _matches_head(words, TEST_HEADS) or _is_inquiry(words):
         return False
     if not _matches_head(words, PYTEST_HEADS):
         return True
@@ -435,7 +454,9 @@ def test_runs(command: str, cwd: Path) -> list[tuple[Path, str]]:
 
 
 def _is_heavy_words(words: list[str]) -> bool:
-    """1 段の字句が、 試験か build の命令か。"""
+    """1 段の字句が、 試験か build の命令か (= 版か使い方を訊くだけの呼びは偽)。"""
+    if _is_inquiry(words):
+        return False
     if _matches_head(words, TEST_HEADS) or _matches_head(words, BUILD_HEADS):
         return True
     flag = BUILD_FLAGS.get(os.path.basename(words[0]))
@@ -529,7 +550,8 @@ def _targets(words: list[str], value_flags: tuple[str, ...]) -> list[str]:
 
 def is_timed_alone(command: str) -> bool:
     """命令の全体の秒を試験の秒と読めるか (= 試験の段の外が軽い段だけなら真)。"""
-    return all(_is_test_words(words) or os.path.basename(words[0]) in LIGHT_HEADS for words in _segments(command))
+    return all(_is_test_words(words) or _is_inquiry(words) or os.path.basename(words[0]) in LIGHT_HEADS
+               for words in _segments(command))
 
 
 def step_assignments(step: list[str], variables: dict[str, str]) -> dict[str, str]:

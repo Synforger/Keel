@@ -2,7 +2,7 @@
 title: branch と merge の決まり (branch flow・version bump・自走 merge の判断軸)
 description: branch の切り方と PR の向き、version bump の権限、merge 前の追いつき方、全体の試験をどこで流して自走で merge するか
 when_to_use: branch を切る直前 / PR を出す・merge する直前 / version を上げる直前
-updated: 2026-12-20
+updated: 2026-12-31
 owner: template
 ---
 
@@ -14,6 +14,8 @@ git の基本 (commit・identity・文書の言語) は `rules/base.md § git` �
 
 - main / develop への変更は必ず PR を通す。release は `develop → main` の昇格 PR と tag
 - version bump: patch はエージェントが自走してよい。minor / major は操作者が明示した時だけ。bump の意味を決めるのは操作者の権限
+- **不具合の直しだけの patch の版は、試験が緑なら、`develop → main` の昇格と tag までタブが訊かずに打つ**。公開の repo と、人へ配る物は除き、今までどおり操作者に訊く。実物の確かめは頼まず、見ていない所は「実機未確認」と書いて出す。段の決まりの「main は操作者の明示の時だけ」は、この行を指す形に直す
+  - Why: 手元で使う小さい版のたびに、出してよいかと実物の確かめを訊くと、操作者の手が止まる
 - squash merge + delete-branch で、merge 後すぐに local・remote・worktree を消す
 - 同時に作業する branch は 1 本だけ。切る前に `git branch -vv` で全件を確かめる。塩漬けを防ぐため。命名は `feature/<short-scope>` (kebab)
 - merge 直前に `git fetch origin <base> && git merge origin/<base>` で追いつかせ、普通の push で送る。push 済みの branch の rebase は強制 push になる。infra / lint 設定の PR を先に、機能と違反 fix の PR を後に出す

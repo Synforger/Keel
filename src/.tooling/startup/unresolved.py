@@ -14,7 +14,8 @@
   unresolved: <鍵> routed <行の id> (<行の状態>)          `route` で結んだ Deck の行が閉じていない間、 上の行の代わりに出す
   unresolved: UNKNOWN (<理由>)                            記録を読めない・書けない時 (= 起動は止めない)
 
-`route` は鍵を Deck の行に結ぶ (= 行の id は `<番号>` か `<帳面>#<番号>`)。 行の状態は `tabs deck show <番号> --json` から読み、
+`route` は鍵を Deck の行に結ぶ (= 行の id は `<番号>` か `<帳面>#<番号>`)。 鍵の末尾のコロンは落とし、 この階層の記録に無い鍵は結ばずに在る鍵を並べて 1 で終わる。
+行の状態は `tabs deck show <番号> --json` から読み、
 命令が無い・答えない時は `state unknown`。 行が済か取りやめになった (= `closed`) 後も当たり続ければ、 結ぶ前の行に戻る。 記録は機械と階層 (= `AGENT_TIER`、 無ければ `normal`)
 ごとに分け、 直近 20 回だけ残す。 `--place` を付けると、 その場所の節の決まりだけに当たる行を数え、 記録も場所ごとに分ける
 (= 締めの検査の行が起動の記録の続きを切らない)。 付けなければ全部の決まりを数える。 試験は tests/test-unresolved.sh。
@@ -50,6 +51,12 @@ from unresolved_streaks import CLOSE_UNIT, START_UNIT  # noqa: E402
 
 NORMAL = "normal"
 CLOSE_PLACE = "close"
+#: `--place` で分かれる記録の場所
+PLACES = ("start", CLOSE_PLACE)
+
+
+class UnknownKey(ValueError):
+    """`route` に渡された鍵が、 この階層のどの記録にも無い。"""
 
 
 def record(status_file: Path, root: Path, tier: str, place: str = "") -> list[str]:
@@ -66,9 +73,22 @@ def record(status_file: Path, root: Path, tier: str, place: str = "") -> list[st
     return unresolved_lines(starts, routes, states, CLOSE_UNIT if place == CLOSE_PLACE else START_UNIT)
 
 
+def recorded_keys(folder: Path, tier: str) -> list[str]:
+    """この階層の記録 (= 起動と、 場所ごとの物) に在る鍵を、 新しい回から順に重なり無しで。"""
+    stem = tier_file_stem(tier)
+    paths = [folder / f"{stem}.jsonl", *(folder / f"{stem}.{place}.jsonl" for place in PLACES)]
+    starts = sorted((start for path in paths for start in load_starts(path)), key=lambda start: str(start.get("at")))
+    return list(dict.fromkeys(key for start in reversed(starts) for key in start["keys"]))
+
+
 def route(key: str, row: str, root: Path, tier: str) -> str:
-    """鍵を Deck の行に結び、 結んだ事の 1 行を返す。"""
-    path = record_folder(root) / f"{tier_file_stem(tier)}.routes.json"
+    """鍵を Deck の行に結び、 結んだ事の 1 行を返す。 末尾のコロンは落とす。 記録に無い鍵は `UnknownKey` で断る。"""
+    folder = record_folder(root)
+    known = recorded_keys(folder, tier)
+    key = key if key in known else key.rstrip(": ")
+    if key not in known:
+        raise UnknownKey(f"{LINE_HEAD} {key} は記録に無い鍵なので結びません (tier {tier}、 在る鍵: {', '.join(known) or 'なし'})")
+    path = folder / f"{tier_file_stem(tier)}.routes.json"
     routes = load_routes(path)
     routes[key] = row
     save_routes(path, routes)
@@ -90,7 +110,11 @@ def main(argv: list[str]) -> int:
             print("\n".join(lines))
         return 0
     if len(words) == 3 and words[0] == "route" and words[1] and words[2]:
-        print(route(words[1], words[2], root, tier))
+        try:
+            print(route(words[1], words[2], root, tier))
+        except UnknownKey as unknown:
+            print(unknown, file=sys.stderr)
+            return 1
         return 0
     print(__doc__.split("\n\n")[2], file=sys.stderr)
     return 2

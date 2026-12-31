@@ -127,6 +127,15 @@ check "途切れない鍵は数え続ける" has "unresolved: tool_actions(some 
 # --- Deck の行に結ぶ ---
 out="$(python3 "${TOOL}" route "tool_actions(some tool)" personal#1 --root "${ROOT}")"
 check "route は結んだ事を 1 行で言う" has "unresolved: tool_actions(some tool) routed personal#1 (tier tiers/p)"
+out="$(python3 "${TOOL}" route "tool_actions(some tool):" personal#1 --root "${ROOT}")"
+check "末尾のコロンは落として正しい鍵で結ぶ" has "unresolved: tool_actions(some tool) routed personal#1 (tier tiers/p)"
+check "コロン付きの鍵は控えに残らない" bash -c '! grep -qF "tool):" "$1"' _ "${RECORD}/machine-a/tiers--p.routes.json"
+out="$(python3 "${TOOL}" route no_such_check personal#1 --root "${ROOT}" 2>&1)"; code=$?
+check "記録に無い鍵は断る" [ "${code}" -eq 1 ]
+check "断る時は在る鍵を並べる" grep -qF "tool_actions(some tool)" <<< "${out}"
+check "断った鍵は控えに残らない" bash -c '! grep -qF no_such_check "$1"' _ "${RECORD}/machine-a/tiers--p.routes.json"
+out="$(AGENT_TIER=tiers/c python3 "${TOOL}" route pages_orphans personal#1 --root "${ROOT}")"
+check "締めの記録にだけ在る鍵も結ぶ" has "unresolved: pages_orphans routed personal#1 (tier tiers/c)"
 FAKE_ROW_STATE=doing start 2026-12-10T09:00 "${RED_TOOL}"
 check "動いている行に結んだ鍵は行の id と状態の 1 行だけ" bash -c '[ "$1" = "unresolved: tool_actions(some tool) routed personal#1 (doing)" ]' _ "${out}"
 FAKE_ROW_STATE=waiting start 2026-12-11T09:00 "${RED_TOOL}"

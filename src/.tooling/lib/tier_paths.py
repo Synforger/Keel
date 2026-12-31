@@ -24,7 +24,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 TIERS_DIR = "tiers"
@@ -121,6 +121,37 @@ def refused_tiers(root: Path, *, with_templates: bool = False) -> list[Path]:
 def _parent_first(children: dict[Path, list[Path]], parent: Path) -> list[Path]:
     """The tiers below `parent` in `children`, each tier followed by its own children."""
     return [path for kid in children[parent] for path in (kid, *_parent_first(children, kid))]
+
+
+def _holding_chain(root: Path, name: str, *, with_templates: bool) -> list[Path]:
+    """The tier folders on the way to the file `name` (a path from `root`), from the top one, before the guard is asked."""
+    parts = Path(name).parts
+    chain = []
+    end = 0
+    while end + 2 < len(parts) and parts[end] == TIERS_DIR and is_tier_name(parts[end + 1], with_templates=with_templates):
+        end += 2
+        folder = root.joinpath(*parts[:end])
+        if not folder.is_dir():
+            break
+        chain.append(folder)
+    return chain
+
+
+def holding_tiers(root: Path, names: Iterable[str], *, with_templates: bool = False) -> tuple[list[Path], list[Path]]:
+    """The tiers that hold the files `names` (paths from `root`), for a caller that looks at those files only and so
+    does not walk the other tiers: (the ones this session may read, each parent before its children; the refused ones,
+    each the topmost of its chain). The guard is asked in one call, and not at all when no file is in a tier."""
+    chains = [_holding_chain(root, name, with_templates=with_templates) for name in names]
+    readable = set(readable_folders(list(dict.fromkeys(folder for chain in chains for folder in chain))))
+    held: set[Path] = set()
+    refused: set[Path] = set()
+    for chain in chains:
+        for folder in chain:
+            if folder not in readable:
+                refused.add(folder)
+                break
+            held.add(folder)
+    return sorted(held), sorted(refused)
 
 
 def tier_folders(root: Path, *, with_templates: bool = False) -> list[Path]:

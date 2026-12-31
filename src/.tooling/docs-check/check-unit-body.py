@@ -38,10 +38,11 @@ the caller decides.
 import os
 import re
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
-from tier_paths import tier_folders  # noqa: E402
+from tier_paths import holding_tiers, tier_folders  # noqa: E402
 from unit_table import (BODY_HEADERS, END_HEADER, HELD, HELD_BACK_PREFIXES, STATUS_HEADER, UNIT_HEADERS,  # noqa: E402
                         WAIT_HEADER, WAIT_SEPARATOR, WORK_GLOB, UnitTable, cell_at, compare_form, has_held_reason,
                         is_held_back, is_plan_in_progress, split_entry, status_mark, unit_head, unit_tables,
@@ -144,12 +145,17 @@ def file_findings(lines: list[str], *, is_of_plans: bool) -> list[tuple[int, str
     return found
 
 
-def findings(root: Path) -> list[tuple[str, str]]:
-    """(path:line from root, message) for each finding in the tables of units of the plans and work of every tier."""
+def findings(root: Path, only: Collection[str] | None = None) -> list[tuple[str, str]]:
+    """(path:line from root, message) for each finding in the tables of units of the plans and work of every tier.
+
+    With `only` (paths from root), only those files are read and only the tiers that hold them are looked into."""
     found = []
-    for tier in [root, *tier_folders(root)]:
+    tiers = tier_folders(root) if only is None else holding_tiers(root, only)[0]
+    for tier in [root, *tiers]:
         of_plans = [(path, True) for path in plan_files(tier / PLANS_FOLDER)]
         for path, is_of_plans in of_plans + [(path, False) for path in work_files(tier)]:
+            if only is not None and path.relative_to(root).as_posix() not in only:
+                continue
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()
             except (OSError, UnicodeDecodeError):

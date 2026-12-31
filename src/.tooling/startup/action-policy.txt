@@ -125,11 +125,6 @@
     subscription: remove the named line (a tool that needs a key reads it from its own file under secrets/) and
     say it in the briefing; a session(...) hit lasts until this tab is launched again
 
-@ guard_deploy: | STALE|UNKNOWN
-  - guard_deploy STALE -> this machine runs an older guard than origin/develop (merged fixes are not in
-    effect here yet): run it from this session and say it in the briefing (= a merged guard fix is the agent's to deploy):
-    bash {root}/.tooling/distribute/guard-update.sh   (UNKNOWN -> say the deploy state was not checked)
-
 @ guard_trials: | RECORDS ONLY|UNKNOWN
   - guard_trials RECORDS ONLY -> a guard check put in "for the record only" has stopped nothing on this machine for more
     than 3 days: read what its record would have stopped (scripts/trials.sh of the guard clone), then end the trial (a

@@ -302,60 +302,7 @@ step_claude_version() {
     python3 .tooling/startup/check_claude_version.py || echo "claude_code: (failed, check_claude_version.py exited $?)"
 }
 
-# 6e. 動いている番人 (= ~/.git-hooks が指す clone) が origin/develop と揃っているか。 番人の直しは merge しただけでは
-#    効かず、 各 PC で guard-update.sh を流して clone を develop に進めて初めて入る。 clone が別の branch に居る /
-#    手で書き換わっている時も STALE になる。 develop の tree の blob と clone の file の hash を突き合わせる
-#    (= 違う / 無い / 余分 を数える)。 fetch できない時は手元の origin/develop と比べ、 そう名乗る
-step_guard_deploy() {
-    local clone="${GUARD_CLONE:-$(cd -P "$HOME/.git-hooks/scripts" 2>/dev/null && cd .. && pwd)}" note="" tip result
-    [ -d "$HOME/.git-hooks/scripts" ] || { echo "guard_deploy: (skipped, no guard installed)"; return; }
-    git -C "$clone" rev-parse --git-dir >/dev/null 2>&1 || { echo "guard_deploy: (skipped, no clone at $clone)"; return; }
-    timeout 8 git -C "$clone" fetch -q origin develop 2>/dev/null \
-        || note=" (not fetched: compared with the last known origin/develop)"
-    tip=$(git -C "$clone" log -1 --format='%h %s' origin/develop 2>/dev/null | cut -c1-80)
-    [ -n "$tip" ] || { echo "guard_deploy: UNKNOWN (no origin/develop in $clone)"; return; }
-    result=$(git -C "$clone" ls-tree -r -z origin/develop | python3 -c '
-import hashlib, os, sys
-home = os.path.realpath(os.path.expanduser("~/.git-hooks/scripts/.."))
-keep = {"anon-words.txt", "anon-words.local.txt"}  # = 運用者の禁止語 (= git に載らない。 番人の中のどの folder に在っても名前で見る)
-skip_dirs = {"node_modules", "__pycache__", ".git"}
-tree = {}
-for entry in sys.stdin.buffer.read().split(b"\0"):
-    if entry:
-        meta, path = entry.split(b"\t", 1)
-        mode, kind, sha = meta.split()
-        if kind == b"blob":
-            tree[path.decode()] = (mode.decode(), sha.decode())
-def blob(path, mode):
-    data = os.readlink(path).encode() if mode == "120000" else open(path, "rb").read()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
-differ = missing = 0
-for rel, (mode, sha) in tree.items():
-    p = os.path.join(home, rel)
-    if not os.path.lexists(p):
-        missing += 1
-    elif blob(p, mode) != sha:
-        differ += 1
-extra = 0
-for root, dirs, files in os.walk(home):
-    dirs[:] = [d for d in dirs if d not in skip_dirs]
-    for f in files:
-        rel = os.path.relpath(os.path.join(root, f), home)
-        if rel not in tree and f not in keep and not rel.endswith(".pyc"):
-            extra += 1
-print(differ, missing, extra)
-' 2>/dev/null)
-    set -- $result
-    if [ $# -ne 3 ]; then
-        echo "guard_deploy: UNKNOWN (could not compare the clone with origin/develop)${note}"
-    elif [ "$1$2$3" = "000" ]; then
-        echo "guard_deploy: ok (clone = origin/develop ${tip%% *})${note}"
-    else
-        echo "guard_deploy: STALE (clone differs from origin/develop ${tip}: ${1} changed, ${2} missing, ${3} extra)${note}"
-    fi
-}
-
-# 6e2. 番人の「記録だけ」の検査 (= 新しい検査を、 何も止めずに数えるだけで入れた物) が、 止める設定に変わらないまま 3 日を
+# 6e. 番人の「記録だけ」の検査 (= 新しい検査を、 何も止めずに数えるだけで入れた物) が、 止める設定に変わらないまま 3 日を
 #      超えていないか。 判定は番人の scripts/trials.sh の終了の番号 (0 = 問題なし、 1 = 超えた物が在る、 2 = 記録が読めない)。
 #      問題の無い時と、 script の無い番人では何も出さない。 番人の部品は shell から呼ぶ (= 理由は guard-place.sh の guard_repo_kind)
 step_guard_trials() {

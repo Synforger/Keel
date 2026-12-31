@@ -465,5 +465,105 @@ check "エージェント自身の skill も、 呼び直しで黙る" silent "$
 write_skill "${OWN_SKILL}/SKILL.md" "${BODY}"$'a new rule\n'
 check "エージェント自身の skill も、 本文が変われば読ませる" denies "$(AGENT_ROOT="${W}/own-agent" hook "${T}" "$(tool Write "${CODE}")")"
 
+# --- ここから先は設定の行の確かめだけ (= 口座の設定の真値 templates/claude-settings.json を持つ派生でだけ流れる) ------------------
+if [ ! -f "${ROOT}/templates/claude-settings.json" ]; then
+    echo "test-skill-gate: templates/claude-settings.json が無いので、 設定の行の確かめは飛ばす"
+    echo "test-skill-gate: ${pass} passed, ${fail} failed"
+    [ "${fail}" -eq 0 ]
+    exit
+fi
+
+# --- 本物の設定の Bash の行: 表の語が無い命令では python を起こさず、 表が写しより新しければ起こす -----------------------------------
+LINE="$(python3 - "${ROOT}/templates/claude-settings.json" <<'PY'
+import json, sys
+entries = json.load(open(sys.argv[1], encoding="utf-8"))["hooks"]["PreToolUse"]
+print(next(hook["command"] for entry in entries if entry.get("matcher") == "Bash" for hook in entry["hooks"] if "skill_gate" in hook["command"]))
+PY
+)"
+WIRED="${W}/wired"
+mkdir -p "${WIRED}/bin" "${WIRED}/home/agent-platform/agents" "${WIRED}/agent/.tooling/hooks" "${WIRED}/agent/.claude/skills/frob"
+# 設定の行はエージェントの folder を家からの決まった path で指すので、 その path を行から読んで作り物の家に置く
+AGENT_PATH="$(grep -oE 'agent-platform/agents/[A-Za-z0-9_-]+' <<< "${LINE}" | head -1)"
+ln -s "${ROOT}" "${WIRED}/home/${AGENT_PATH}"
+touch "${WIRED}/agent/.claude/skills/frob/SKILL.md"
+REAL_PYTHON="$(command -v python3)"
+printf '#!/bin/sh\necho "$@" >> "%s/started"\nexec "%s" "$@"\n' "${WIRED}" "${REAL_PYTHON}" > "${WIRED}/bin/python3"
+chmod +x "${WIRED}/bin/python3"
+TABLE_FILE="${WIRED}/agent/.tooling/hooks/skill-triggers.toml"
+# add_when <条件の行…>: 作り物の表の skill に条件を 1 つ足す
+add_when() { printf '[[skill.when]]\ntools = ["Bash"]\n%s\n' "$1" >> "${TABLE_FILE}"; }
+printf '[[skill]]\nname = "frob"\n' > "${TABLE_FILE}"
+add_when "command = '\\bfrob\\s+now\\b'"
+add_when "code_place = true"
+# wired <yes|no: python を起こす> <command>: 本物の設定の行に Bash の payload を渡し、 出力を OUT に置く
+wired() {
+    local got=no
+    rm -f "${WIRED}/started"
+    OUT="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "${WIRED}/agent" "$2" \
+        | env -u SKILL_GATE_TABLE -u SKILL_GATE_BASE_TABLE -u SKILL_GATE_WORDS AGENT_ROOT="${WIRED}/agent" HOME="${WIRED}/home" \
+            PATH="${WIRED}/bin:${PATH}" /bin/sh -c "${LINE}")"
+    [ -e "${WIRED}/started" ] && got=yes
+    check "設定の行: ${2} で python を起こす=${1} (実際 ${got})" [ "${got}" = "$1" ]
+}
+older() { touch -t 202001010000 "${TABLE_FILE}"; }
+newer() { touch -t 203001010000 "${TABLE_FILE}"; }
+older
+wired yes "ls"
+check "写しの無い最初の Bash が写しを作る" [ -f "${WIRED}/agent/.tooling/_output/skill-words.sh" ]
+wired no "ls"
+wired no "git status"
+wired no "grob it"
+wired yes "frob now"
+check "当たる命令では今までどおり言う" names "${OUT}" frob
+wired yes "mkdir -p src/pkg"
+add_when "command = '\\bgrob\\b'"
+newer
+wired yes "grob it"
+check "表に足した行は、 次の命令から当たる" names "${OUT}" frob
+older
+wired no "ls"
+wired yes "grob it"
+add_when "cwd = 'agent'"
+newer
+wired yes "ls"
+older
+wired yes "ls"
+
+# --- 本物の設定の file を書く道具の行: 当たる行の無い path では python を起こさず、 写しが無いか古ければ起こす -----------------------------
+LINE="$(python3 - "${ROOT}/templates/claude-settings.json" <<'PY'
+import json, sys
+entries = json.load(open(sys.argv[1], encoding="utf-8"))["hooks"]["PreToolUse"]
+print(next(hook["command"] for entry in entries if entry.get("matcher") == "Write|Edit|MultiEdit|NotebookEdit" for hook in entry["hooks"]))
+PY
+)"
+# saved <yes|no: python を起こす> <path>: 本物の設定の行に Write の payload を渡し、 出力を OUT に置く
+saved() {
+    local got=no
+    : > "${WIRED}/started"
+    OUT="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s","content":"x"}}' "${WIRED}/agent" "$2" \
+        | env -u SKILL_GATE_TABLE -u SKILL_GATE_BASE_TABLE -u SKILL_GATE_WORDS AGENT_ROOT="${WIRED}/agent" HOME="${WIRED}/home" \
+            PATH="${WIRED}/bin:${PATH}" /bin/sh -c "${LINE}")"
+    [ -s "${WIRED}/started" ] && got=yes
+    check "設定の行: ${2} の保存で python を起こす=${1} (実際 ${got})" [ "${got}" = "$1" ]
+}
+write_when() { printf '[[skill.when]]\ntools = ["Write"]\n%s\n' "$1" >> "${TABLE_FILE}"; }
+# 表を書き直した直後の 1 回目は写しを作り直すので、 時刻を写しより古くしてから見る
+printf '[[skill]]\nname = "frob"\n' > "${TABLE_FILE}"
+write_when "path = '/frobs/'"
+newer
+saved yes "/w/notes.md"
+older
+saved no "/w/notes.md"
+saved no "/w/tool.py"
+saved yes "/w/frobs/a.md"
+check "当たる path では言う" names "${OUT}" frob
+write_when "code = true"
+newer
+saved yes "/w/repo/tool.py"
+check "表に足した行は、 次の保存から当たる" names "${OUT}" frob
+older
+saved no "/w/notes.md"
+saved yes "/w/repo/tool.py"
+
 echo "test-skill-gate: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

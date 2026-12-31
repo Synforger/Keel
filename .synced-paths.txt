@@ -27,6 +27,8 @@
 .tooling/session-end/close-push.sh   # 締めの commit から push までを 1 回の呼びで流す (skill session-end Step 3)
 .tooling/hooks/skill_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/skill_triggers.py   # @machine-wide skill_gate が読む
+.tooling/lib/trigger_words.py   # @machine-wide skill_gate が読む (= 手順書の表から shell の写しを作る判定)
+.tooling/lib/trigger_words_store.py   # @machine-wide skill_gate が読む (= 写しの読み書き)
 .tooling/hooks/skill_reads.py   # @machine-wide skill_gate が読む
 .tooling/hooks/skill-triggers.base.toml   # @machine-wide 型が配る skill の行。 skill_gate が派生の表の下に重ねて読む
 !.tooling/hooks/skill-triggers.toml   # 派生だけの skill の行と、 型の行へ足す条件 (= 型の file は雛形)
@@ -41,8 +43,6 @@
 .tooling/hooks/close_announce_gate.py   # templates/claude-parent.json の Stop が呼ぶ
 .tooling/hooks/ready_units_gate.py   # templates/claude-parent.json の Stop が呼ぶ
 .tooling/hooks/tool_time_line.py   # templates/claude-parent.json の PostToolUse と PostToolUseFailure が呼ぶ
-.tooling/hooks/long_run_gate.py   # templates/claude-parent.json の PreToolUse・PostToolUse・PostToolUseFailure が呼ぶ
-.tooling/hooks/long-run.toml   # long_run_gate の線の秒と記録を捨てる日数
 .tooling/hooks/process_name_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
 .tooling/hooks/budget_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
 .tooling/hooks/deployed_clone_gate.py   # templates/claude-parent.json の PreToolUse が呼ぶ
@@ -120,6 +120,7 @@ templates/claude-parent.json
 .tooling/lib/operator_words.py
 .tooling/lib/deck_answers.py   # extract-operator-words が、 Deck の答えが入った知らせの行の答えを読む
 .tooling/lib/session_transcript.py
+.tooling/lib/record_folders.py   # 会話の記録の folder を引く口 (= claude-launch・session_transcript・usage_records・parent_hands_store が読む)
 .tooling/lib/session_scope.py
 .tooling/lib/client_openings.py
 .tooling/lib/local_tier_names.py
@@ -144,9 +145,6 @@ templates/claude-parent.json
 .tooling/lib/tool_time.py   # tool_time_line が読む
 .tooling/lib/parent_hands.py   # tool_time_line・parent_hands_line が読む
 .tooling/lib/parent_hands_store.py   # parent_hands_line が読む
-.tooling/lib/turn_hands_store.py   # tool_time_line が読む
-.tooling/lib/long_run.py   # long_run_gate が読む
-.tooling/lib/long_run_store.py   # long_run_gate が読む
 .tooling/lib/process_name.py   # process_name_gate が読む
 .tooling/lib/budget_gate.py   # budget_gate の hook と plan_run の unit start が読む
 .tooling/lib/deployed_clone.py   # deployed_clone_gate が読む
@@ -195,6 +193,8 @@ templates/claude-parent.json
 .tooling/work/model-prices.toml
 .tooling/lib/usage_window.py
 .tooling/lib/usage_records.py
+.tooling/lib/usage_rows_store.py   # usage_records が読む (= 会話の記録の応答の行の控え)
+.tooling/lib/deck_rows.py   # plan_run の status <計画の md> が読む
 .tooling/lib/session_views.py
 .tooling/lib/rule_effect.py
 .tooling/lib/usage_cost.py
@@ -258,6 +258,7 @@ load.txt
 .tooling/tests/test-pr-land-checks.sh
 .tooling/tests/test-merge-full-run.sh
 .tooling/tests/test-derived-pre-commit.sh
+.tooling/tests/test-staged-docs.sh
 .tooling/tests/test-test-time-gate.sh   # @machine-wide test_time_gate の試験
 .tooling/tests/test-load-gate.sh   # @machine-wide test_time_gate の負荷の前段の試験
 .tooling/tests/test-e2e-gate.sh   # @machine-wide test_time_gate の手元の e2e の関所の試験
@@ -274,6 +275,7 @@ load.txt
 .tooling/tests/test-plan-run.sh
 .tooling/tests/test-branch-maker.sh
 .tooling/tests/test-usage-records-cache.sh
+.tooling/tests/test-record-folders.sh
 .tooling/tests/test-plan-cost.sh
 .tooling/tests/test-find-image.sh
 .tooling/tests/test-docs-scan.sh
@@ -300,7 +302,6 @@ load.txt
 .tooling/tests/test-ready-units-gate.sh   # ready_units_gate の試験
 .tooling/tests/test-tool-time-line.sh   # tool_time_line の試験
 .tooling/tests/test-parent-hands.sh   # parent_hands の週の行と tool_time_line の [hands] の行の試験
-.tooling/tests/test-long-run-gate.sh   # long_run_gate の試験
 .tooling/tests/test-process-name-gate.sh   # process_name_gate の試験
 .tooling/tests/test-budget-gate.sh   # budget_gate の試験
 .tooling/tests/test-deployed-clone-gate.sh   # deployed_clone_gate の試験

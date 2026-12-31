@@ -12,10 +12,11 @@ the caller decides.
 """
 
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
-from tier_paths import tier_folders  # noqa: E402
+from tier_paths import holding_tiers, tier_folders  # noqa: E402
 
 BARE_FILES_MAX = 8
 CHECKED_FOLDERS = ("plans", "research")
@@ -30,11 +31,17 @@ def bare_markdown_names(folder: Path) -> list[str]:
         return []
 
 
-def findings(root: Path) -> list[tuple[str, str]]:
-    """(path from root, message) for each `plans/` or `research/` of the root and the tiers that is over BARE_FILES_MAX."""
+def findings(root: Path, only: Collection[str] | None = None) -> list[tuple[str, str]]:
+    """(path from root, message) for each `plans/` or `research/` of the root and the tiers that is over BARE_FILES_MAX.
+
+    With `only` (paths from root), only the folders that directly hold one of those files are counted."""
     found = []
-    for tier in [root, *tier_folders(root)]:
+    tiers = tier_folders(root) if only is None else holding_tiers(root, only)[0]
+    holders = None if only is None else {(root / name).parent for name in only}
+    for tier in [root, *tiers]:
         for name in CHECKED_FOLDERS:
+            if holders is not None and tier / name not in holders:
+                continue
             names = bare_markdown_names(tier / name)
             if len(names) > BARE_FILES_MAX:
                 path = (tier / name).relative_to(root).as_posix()

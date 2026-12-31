@@ -1,7 +1,7 @@
 """Bash の命令を段に割る部品 (= file・状態・外の命令に触らない判定)。
 
 引用の中の区切りの字と向け先の `&` (= `2>&1`・`&>log`) で段を割らず、 注釈と heredoc の中身を落とす口を持つ。
-呼ぶのは `hooks/commit_paths_guard.py`・`hooks/ci_duplicate_guard.py`・`lib/test_time.py`・`lib/long_run.py` ほか。
+呼ぶのは `hooks/commit_paths_guard.py`・`hooks/ci_duplicate_guard.py`・`lib/test_time.py` ほか。
 `segments` は全部の段を平らに、 `pipelines` は `;`・`&&`・`||`・`&`・改行で区切った命令ごとに pipe (`|`) の段の並びを返す (割り方は同じ)。
 試験 = tests/test-shell-segments.sh。
 """

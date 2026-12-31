@@ -73,6 +73,14 @@ for command in "W=${REPO}/sub; cd \"\$W\" && pytest -q" "export W=${REPO}"$'\n'"
     check "変数の folder の試験を、 その folder の試験として数える: ${command}" judge '[f for f, _ in test_runs(C, P)] == [R / "sub"]' "${command}"
 done
 
+check "変数にまとめた試験の file は、 名前を並べた形と同じ試験の名前" \
+    judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R)) == "bats a.bats b.bats"' \
+    'FILES="a.bats b.bats"; bats $FILES' "bats a.bats b.bats"
+check "中身の分からない変数は、 段の命令にそのまま残す" judge '[c for _, c in test_runs(C, R)] == ["bats " + chr(39) + "$F" + chr(39)]' 'F=$(ls); bats $F'
+
+check "空白を含む folder を変数で渡しても、 割らずに 1 つの folder と数える" \
+    judge '[f for f, _ in test_runs(C, P)] == [Path("/tmp/a b").resolve()]' 'R="/tmp/a b"; task -d "$R" test'
+
 # --- 基準の鍵は試験の段の folder と命令だけ (= 前後の段・cd の書き方では割れない) ---------------------------------
 check "前後の段が違っても同じ試験の名前" judge 'runs_label(str(R), test_runs(C, R)) == runs_label(str(R), test_runs(C2, R))' \
     "pytest -q" "printf x > f.txt && pytest -q 2>&1 | tail -1"

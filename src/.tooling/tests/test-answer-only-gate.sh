@@ -1,5 +1,6 @@
 #!/bin/bash
-# test-answer-only-gate.sh - 操作者が問うた turn と、 分からないや手を止めろと言った turn に、 書く手だけが止まり、 読む手は通り、 turn の終わりと次の発話で解ける事を試す。
+# test-answer-only-gate.sh - 操作者が手を止めろと言った後に、 書く手だけが止まり、 読む手は通り、 次の発話で解ける事と、 問いや分からないだけの発話では
+# 止まらない事と、 設定の行が印の無い時に python を起こさない事を試す。
 # 作り物の UserPromptSubmit と Stop と PreToolUse の入力を hook に渡し、 止めた所と黙った所を見る。 外れた所ごとに FAIL を 1 行出す。
 set -u
 HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks"
@@ -52,6 +53,15 @@ expect() {
 judged() {
     say judged "$2"
     expect "発話「$2」" "$1" "$(call judged Edit '{"file_path":"/x/a.md"}')"
+}
+
+# asked <yes|no> <prompt>: 答えだけを求める発話と読むか (= `ready_units_gate.py` が黙る条件)。 読む発話でも、 手は止まらない
+asked() {
+    local got
+    got="$(PYTHONPATH="${HOOKS}/../lib" python3 -c 'import sys; from answer_only import answer_only_words
+print("yes" if answer_only_words(sys.argv[1]) else "no")' "$2")"
+    [ "${got}" = "$1" ] || { echo "FAIL 答えだけの読み「$2」: want=$1 got=${got}"; fails=$((fails + 1)); }
+    judged pass "$2"
 }
 
 say s1 "まず答えて。普通に何もせず"
@@ -170,95 +180,41 @@ expect "別の session は止まらない" pass "$(call s2 Edit '{"file_path":"/
 say s1 "ありがとう。その場合は直して進めて"
 expect "次の発話の後は Edit が通る" pass "$(call s1 Edit '{"file_path":"/x/a.md"}')"
 say s1 "どう思う？"
-expect "問いの発話で再び止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md"}')"
+expect "問いの発話では止まらない" pass "$(call s1 Edit '{"file_path":"/x/a.md"}')"
+say s1 "待って"
+expect "止める語の発話で再び止まる" deny "$(call s1 Edit '{"file_path":"/x/a.md"}')"
 say s1 "じゃあ次はこれ"
-expect "問いでも止める語でもない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
-
-# turn の終わりで解け、 その後に別のタブの連絡で開いた turn は止めない
-say s9 "なんでか答えて？"
-expect "印の turn の中の Edit は止まる" deny "$(call s9 Edit '{"file_path":"/x/a.md"}')"
-stop s9
-expect "turn の終わりの後の Edit は通る" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
-say s9 "Message from another session, relayed by the client (the operator did not type this):
-<agent-message from=\"alpha\">これを入れてください</agent-message>"
-expect "印の turn が閉じた後に別のタブの連絡で開いた turn の Edit は通る" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
+expect "止める語でない発話で解ける" pass "$(call s1 Bash '{"command":"git commit -m x"}')"
 stop s10
 expect "印の無い session の turn の終わりは何もしない" pass "$(call s10 Edit '{"file_path":"/x/a.md"}')"
+say s11 "なんでか答えて？"
+say s12 "意味わからん"
+[ -z "$(ls "${ANSWER_ONLY_STATE_DIR}" 2>/dev/null)" ] || { echo "FAIL 問いと分からないの発話が file を置く: $(ls "${ANSWER_ONLY_STATE_DIR}")"; fails=$((fails + 1)); }
 
-# 差し戻しで turn が続く間は印が残り、 次の turn (= prompt_id が変わる) では解ける
-say s20 "なんで？"
-stop s20 p1
-expect "差し戻しで続く turn の Edit は止まる" deny "$(call s20 Edit '{}' p1)"
-stop s20 p1
-expect "2 回目の差し戻しの後も止まる" deny "$(call s20 Edit '{}' p1)"
-expect "次の turn の Edit は通る" pass "$(call s20 Edit '{}' p2)"
-stop s20 p2
-expect "次の turn が差し戻されて続いても通る" pass "$(call s20 Edit '{}' p2)"
-say s21 "なんで？"
-stop s21 p1
-stop s21 p2
-expect "道具を呼ばない次の turn の終わりで印が消える" pass "$(call s21 Edit '{}' p1)"
-say s22 "なんで？"
-stop s22 p1
-say s22 "どう？"
-expect "閉じた後の新しい問いは印を置き直す" deny "$(call s22 Edit '{}' p3)"
-
-# 分からないと言う発話は「？」が無くても止め、 理由は先に説明だけを返すと言う
-judged deny "意味わからん"
-judged deny "この表は意味がわからんね"
-judged deny "画面がわけわからん状態"
-judged deny "中身がよくわからん"
-judged deny "仕組みがわからない"
-judged deny "順番がわかんない"
-judged deny "意味不明"
-judged deny "なんで進むんだ"
-judged deny "なんで勝手に進めてんの"
-judged pass "なんで進まないの、 直して"
-judged pass "なんで進んでないの。 直して"
-judged pass "わからんかったら聞いて、 進めて"
-judged pass "外から分からないようにして"
-judged pass "分かった、 進めて"
-say s23 "意味わからん"
-printf '%s' "$(call s23 Edit '{}')" | grep -q '「意味わからん」.*先に分かる説明だけを返' \
-    || { echo "FAIL 分からないの理由が、 先に説明を返すと言わない"; fails=$((fails + 1)); }
-say s24 "どう？"
-reason="$(call s24 Edit '{}')"
-printf '%s' "${reason}" | grep -q '先に分かる説明' && { echo "FAIL 問いだけの理由が、 説明の文を出す"; fails=$((fails + 1)); }
-printf '%s' "${reason}" | grep -q 'script の file の中の書き込みは見えないので通ります' \
-    || { echo "FAIL 理由が script の中の書き込みを言わない: ${reason}"; fails=$((fails + 1)); }
-
-# 疑問形の記号が 1 つでも在れば、 頼みの語が同じ文に在っても止める
-judged deny "普通にそれら入れて計り直したほうがいいんじゃない？？？いつまでに終わる？？何を入れる？"
-judged deny "並列化はもう入れてるのか確認したかっただけ?"
-judged deny "動画に関してはどうですか？"
-judged deny "聞いてる？どう思う？"
-judged deny "これ直して進めて、 できる?"
-say first1 "動画はそしたら投げておいて。 見せたいのは操作の流れで、 長さは 1 分くらい、 字幕は要らない。 おっけ、なのでまず答えよう。動画に関してはどうですか？"
-expect "頭に頼み・終わりに問いの全文で子を立てる tabs open は止まる" deny "$(call first1 Bash '{"command":"tabs open tiers/alpha"}')"
-expect "同じ全文で Edit は止まる" deny "$(call first1 Edit '{"file_path":"/x/a.md"}')"
-expect "同じ全文でも別のタブに訊く tabs send は通る" pass "$(call first1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}')"
-
-# URL の中の ? は問いに数えない。 URL の外と末尾の ? は数える
-judged pass "https://example.com/a?b=1 を開いて入れて"
-judged pass "http://example.com/s?q=a&r=?b を入れて"
-judged deny "https://example.com/a?b=1 は開ける？"
-judged deny "https://example.com/aは開ける?"
-judged deny "これ見た https://example.com/a?"
+# 分からないと言う発話と、 疑問形の記号の発話は、 答えだけを求める発話と読むが手は止めない
+for said in "意味わからん" "この表は意味がわからんね" "画面がわけわからん状態" "中身がよくわからん" "仕組みがわからない" "順番がわかんない" \
+            "意味不明" "なんで進むんだ" "なんで勝手に進めてんの" "並列化はもう入れてるのか確認したかっただけ?" "動画に関してはどうですか？" \
+            "これ直して進めて、 できる?" "https://example.com/a?b=1 は開ける？" "https://example.com/aは開ける?" "これ見た https://example.com/a?" \
+            "答えてまず。その上で入れて" "答えを先に、それから直して" "まずは答えて" "これ直して。 でも先に答えて" "なんで止まるの？" \
+            "全部やれって言ったら何%使う？" "これ全部やれる？"; do
+    asked yes "${said}"
+done
+for said in "なんで進まないの、 直して" "なんで進んでないの。 直して" "わからんかったら聞いて、 進めて" "外から分からないようにして" "分かった、 進めて" \
+            "https://example.com/a?b=1 を開いて入れて" "http://example.com/s?q=a&r=?b を入れて" "早くなんでか答えて" "これはどう思う" "確認して直して" \
+            "いつくらいに終わるのか聞けって。" "答えが違うので直して" "まず直して" "だから全部やれよ。何回言わせる？" "止まるなって言ってるよね？" \
+            "あのさ、お前らなんで毎回止まるの？？全部やれって言ったよなマジで。そろそろ直せやこの途中で止まるの。"; do
+    asked no "${said}"
+done
 
 # 手を止めると言い切る語は、 記号が無くても止める。 頼みの語や「その後」が同じ文に在っても止める
 judged deny "保留で"
-judged deny "答えてまず。その上で入れて"
-judged deny "答えを先に、それから直して"
-judged deny "まずは答えて"
-judged deny "まず答えて、それから入れて"
-judged deny "まず答えて、その後に進めて"
-judged deny "まず答えて、答えたら進めて"
-judged deny "これ直して。 でも先に答えて"
 judged deny "何もせずに見てて"
 judged deny "まだ何もしないで"
 judged deny "ちょっと待って、 それは消して"
 judged deny "待って"
 judged deny "そこで待ってて"
+judged deny "声をかけるまで待機で"
+judged deny "全部やれとは言ったけど待って？"
 # 操作者自身が待っている形と、 順を言う「待ってから」は止める語にしない
 judged pass "完成待ってます。進めておいて棚卸しとかも含めてね。すべて。"
 judged pass "返事待ってる、 先に進めて"
@@ -266,29 +222,7 @@ judged pass "ずっと待っています。 入れて"
 judged pass "CI を待ってから merge して"
 judged pass "昨日まで待ってたやつ、 直して"
 judged pass "お前の仕事前タブ全ての人が待ってんだよ"
-judged deny "声をかけるまで待機で"
-
-# 「答えて」「どう思う」「確認して」の類は、 語だけでは止めない。 記号の無い問いも拾わない
 judged pass "やったよちょっとデータも含めて確認して録画とかも止めておいた。"
-judged pass "早くなんでか答えて"
-judged pass "sdkに今の0.4.6に関していつリリースくらいになりそうか確認してほしい。"
-judged pass "これはどう思う"
-judged pass "確認して直して"
-judged deny "何で答えろと言ったのに動かしたのか反省して欲しいけど、答えてまず。"
-judged deny "答えを先にちょうだい、 そのうえで作って"
-judged pass "いつくらいに終わるのか聞けって。"
-judged pass "答えが違うので直して"
-judged pass "まず直して"
-
-# 止まった事を叱って全部やれと言い切る文は、 「？」が在っても手を止めない。 仮の話・できるかの問い・先に答えろ・待っては今までどおり止まる
-judged pass "あのさ、お前らなんで毎回止まるの？？全部やれって言ったよなマジで。そろそろ直せやこの途中で止まるの。"
-judged pass "だから全部やれよ。何回言わせる？"
-judged pass "止まるなって言ってるよね？"
-judged deny "なんで止まるの？"
-judged deny "全部やれって言ったら何%使う？"
-judged deny "これ全部やれる？"
-judged deny "全部やれよ。でもまず答えて？"
-judged deny "全部やれとは言ったけど待って？"
 
 # 操作者の発話でない物は、 印を置かず外しもしない
 say s4 "<child-start>
@@ -304,22 +238,22 @@ say s5 "Message from another session, relayed by the client (the operator did no
 <agent-message from=\"alpha\">結果です</agent-message>"
 expect "別のタブの連絡は印を外さない" deny "$(call s5 Edit '{"file_path":"/x/a.md"}')"
 say s6 "<pasted_content id=\"a\">
-この PR は保留にできる？
+この PR は保留にして
 </pasted_content>
 続きをお願い"
 expect "貼り付けた中身の記号と語は数えない" pass "$(call s6 Edit '{"file_path":"/x/a.md"}')"
 say s9 "<pasted_content id=\"a\">
-この PR は保留にできる？
+この PR は保留にして
 </pasted_content id=\"a\">
 続きをお願い"
 expect "閉じ tag に id の付く貼り付けの中身も数えない" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
 
-# 理由は 1 行で、 当たった記号と語を原文のまま出た順に出す
-say s7 "何もせずに答えて？？"
+# 理由は 1 行で、 当たった止める語だけを原文のまま出た順に出す
+say s7 "何もせずに、 意味わからんから待って？？"
 reason="$(call s7 Edit '{}')"
 [ "$(printf '%s' "${reason}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["permissionDecisionReason"].count("\n"))')" = "0" ] \
     || { echo "FAIL 理由が 1 行でない: ${reason}"; fails=$((fails + 1)); }
-printf '%s' "${reason}" | grep -q '「何もせず」「？」' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
+printf '%s' "${reason}" | grep -q '「何もせず」「待って」の後で' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
 printf '%s' "${reason}" | grep -q 'tabs send <宛先> /dev/stdin' || { echo "FAIL 理由が本文の渡し方を出さない: ${reason}"; fails=$((fails + 1)); }
 
 # --- 次の操作者の発話まで持ち続ける印 ---
@@ -350,13 +284,7 @@ say h1 "ありがとう、 続けて"
 held pass "操作者の次の発話で外れる" h1 p5
 say h1 "保留"
 say h1 "これはどう？"
-held deny "次の発話に問いが在れば置き直す" h1 p6
-stop h1 p6
-held pass "置き直した問いの印は turn の終わりで解ける" h1 p7
-
-say h2 "どう？"
-printf '%s' "$(call h2 Edit '{}' p1)" | grep -q 'この turn の終わりで解けます' \
-    || { echo "FAIL その turn だけの印の理由が、 turn の終わりで解けると言わない"; fails=$((fails + 1)); }
+held pass "次の発話が問いだけなら外れる" h1 p6
 
 # 持ち続ける語
 for said in "何もせず" "何もしないで" "それは保留" "ちょっと待って" "声をかけるまで待機" "勝手に動くな" "勝手に送るな" "一回止まれ" \
@@ -366,7 +294,13 @@ for said in "何もせず" "何もしないで" "それは保留" "ちょっと�
     held deny "「${said}」は持ち続ける" h3 p2
     say h3 "続けて"
 done
-for said in "今すぐ試験を止めろ" "それはやめろ" "97 までで必ず止まれ" "終わったら一回止まれ" "失敗なら止まれ" "失敗した時は止まれ" \
+for said in "すぐとめろや！" "やめろ" "もうやめろって" "止まって" "ストップ" "[voice] おい、止めろ。" "ちょっと止まって！"; do
+    say h3 "${said}"
+    stop h3 p1
+    held deny "発話の全部が止める語の「${said}」は持ち続ける" h3 p2
+    say h3 "続けて"
+done
+for said in "今すぐ試験を止めろ" "それはやめろ" "いらない検査やめろ" "通知が止まって困る" "ストップの釦を大きくして" "やめて別の案にして" "97 までで必ず止まれ" "終わったら一回止まれ" "失敗なら止まれ" "失敗した時は止まれ" \
             "止まればいいのに、 進めて" "勝手に止まれないようにして" "動くならそのままで" "お、 動くなあ" "勝手に進めるな、 直しといて"; do
     say h4 "${said}"
     stop h4 p1
@@ -387,9 +321,6 @@ say h5 "<pasted_content id=\"a\">
 ${CLOSE}
 </pasted_content id=\"a\">"
 held pass "貼り付けの包みに入った締めの頼みも通る" h5 p12
-say h6 "どう？"
-say h6 "${CLOSE}"
-held pass "問いの印の後に届いた締めの頼みの turn は通る" h6 p2
 say h7 $'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="alpha" session="ses_a">\n<session-rollover phase="close">\n</agent-message>'
 say h7 "待って"
 stop h7 p1
@@ -443,22 +374,66 @@ say h15 "続けて
 [Deck の行の画面から personal#7]"
 held pass "行の画面からの頼みでは止まらない" h15 p1
 
-# 古い印を消す掃除は、 持ち続ける印に触らない
+# 印は古くなっても消えない
 say h12 "待って"
 python3 - "${ANSWER_ONLY_STATE_DIR}" <<'PY'
 import os, sys, time
 for name in os.listdir(sys.argv[1]):
     os.utime(os.path.join(sys.argv[1], name), (time.time() - 30 * 86400,) * 2)
 PY
-say h13 "どう？"
+say h13 "保留"
 held deny "日が経っても持ち続ける印は残る" h12 p1
 
 # 読めない入力と壊れた印は黙る
 expect "壊れた入力は通る" pass "$(printf 'not json' | python3 "${HOOKS}/answer_only_gate.py")"
 printf 'not json' | python3 "${HOOKS}/answer_only_mark.py"
 [ $? -eq 0 ] || { echo "FAIL 壊れた入力で発話の hook が止まった"; fails=$((fails + 1)); }
-printf 'broken' > "${ANSWER_ONLY_STATE_DIR}/s8.json"
+printf 'broken' > "${ANSWER_ONLY_STATE_DIR}/hold-s8.json"
 expect "壊れた印は通る" pass "$(call s8 Edit '{"file_path":"/x/a.md"}')"
+
+# 型の設定の行は、 印の file が無ければ python を起こさずに終わり、 在れば入口へ渡す。 `PWA_SID` の無い会話と、 file の名前が変わる id は渡す
+LINE="$(python3 - "${HOOKS}/../../templates/claude-parent.json" <<'PY'
+import json, sys
+entries = json.load(open(sys.argv[1], encoding="utf-8"))["settings"]["hooks"]["PreToolUse"]
+print(next(hook["command"] for entry in entries for hook in entry["hooks"] if "answer_only_gate" in hook["command"]))
+PY
+)"
+REAL_PYTHON="$(command -v python3)"
+mkdir -p "${WORK}/bin"
+printf '#!/bin/sh\necho "$@" >> "%s/started"\nexec "%s" "$@"\n' "${WORK}" "${REAL_PYTHON}" > "${WORK}/bin/python3"
+chmod +x "${WORK}/bin/python3"
+# wired <case> <yes|no: python を起こす> <deny|pass> <env の指定…>: 設定の行に Edit の payload を 1 回渡す
+wired() {
+    local what="$1" starts="$2" want="$3" out got
+    shift 3
+    rm -f "${WORK}/started"
+    out="$(printf '{"hook_event_name":"PreToolUse","session_id":"w1","prompt_id":"p","tool_name":"Edit","tool_input":{}}' \
+        | env -u PWA_SID -u ANSWER_ONLY_STATE_DIR -u AGENT_PLATFORM_ROOT "$@" PATH="${WORK}/bin:${PATH}" \
+            HOME="${WORK}/home" AGENT_ROOT="${HOOKS}/../.." /bin/sh -c "${LINE}")"
+    got=no; [ -e "${WORK}/started" ] && got=yes
+    [ "${got}" = "${starts}" ] || { echo "FAIL 配線 ${what}: python を起こす want=${starts} got=${got}"; fails=$((fails + 1)); }
+    expect "配線 ${what}" "${want}" "${out}"
+}
+# held_in <置き場> <env の指定…>: 「待って」を発話の hook に渡して、 その置き場に印を置く
+held_in() {
+    local directory="$1"
+    shift
+    printf '{"hook_event_name":"UserPromptSubmit","session_id":"w1","prompt":"待って"}' \
+        | env -u PWA_SID -u ANSWER_ONLY_STATE_DIR -u AGENT_PLATFORM_ROOT HOME="${WORK}/home" "$@" \
+            python3 "${HOOKS}/answer_only_mark.py"
+    ls "${directory}"/hold-*.json >/dev/null 2>&1 || { echo "FAIL 配線: 印が ${directory} に無い"; fails=$((fails + 1)); }
+}
+wired "印が無い" no pass PWA_SID=ses_w ANSWER_ONLY_STATE_DIR="${WORK}/w1"
+held_in "${WORK}/w1" PWA_SID=ses_w ANSWER_ONLY_STATE_DIR="${WORK}/w1"
+wired "印が在る" yes deny PWA_SID=ses_w ANSWER_ONLY_STATE_DIR="${WORK}/w1"
+wired "別のタブの印" no pass PWA_SID=ses_other ANSWER_ONLY_STATE_DIR="${WORK}/w1"
+held_in "${WORK}/root/state/answer-only" PWA_SID=ses_w AGENT_PLATFORM_ROOT="${WORK}/root"
+wired "器の置き場の印" yes deny PWA_SID=ses_w AGENT_PLATFORM_ROOT="${WORK}/root"
+held_in "${WORK}/home/.local/state/agent-answer-only" PWA_SID=ses_w
+wired "家の置き場の印" yes deny PWA_SID=ses_w
+wired "PWA_SID が無い会話は渡す" yes pass ANSWER_ONLY_STATE_DIR="${WORK}/w2"
+held_in "${WORK}/w3" PWA_SID='ses w/x' ANSWER_ONLY_STATE_DIR="${WORK}/w3"
+wired "file の名前が変わる id は渡す" yes deny PWA_SID='ses w/x' ANSWER_ONLY_STATE_DIR="${WORK}/w3"
 
 [ "${fails}" -eq 0 ] && echo "test-answer-only-gate: all passed"
 exit "${fails}"

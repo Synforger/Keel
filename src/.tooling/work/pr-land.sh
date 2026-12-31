@@ -113,14 +113,15 @@ if [ -n "${repo}" ]; then
 fi
 
 TIMEOUT="${PR_LAND_TIMEOUT:-900}"
-# 見に行く間隔の秒 (= 待ちの最初の WAIT_BREAKDOWN_SEC の間・その後・gh が読めなかった後)
+# 見に行く間隔の秒 (= 待ちの最初の EARLY_SEC の間・その後・gh が読めなかった後)。 検査は 60〜140 秒で終わる物が多いので、 その間は短く見る
+EARLY_SEC=180
 EARLY_INTERVAL=5
 LATE_INTERVAL=30
 UNREAD_INTERVAL=60
 pause_sec() {   # pause_sec <これまで待った秒> <今の読み>
     if [ -n "${PR_LAND_INTERVAL:-}" ]; then echo "${PR_LAND_INTERVAL}"
     elif [ "$2" = unread ]; then echo "${UNREAD_INTERVAL}"
-    elif [ "$1" -lt "${WAIT_BREAKDOWN_SEC}" ]; then echo "${EARLY_INTERVAL}"
+    elif [ "$1" -lt "${EARLY_SEC}" ]; then echo "${EARLY_INTERVAL}"
     else echo "${LATE_INTERVAL}"; fi
 }
 if [ -n "${PR_LAND_GH:-}" ]; then

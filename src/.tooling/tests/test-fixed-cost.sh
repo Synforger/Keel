@@ -331,5 +331,82 @@ EOF9
 CWD="${T}/alpha" TIER=normal hook Stop s-hand "${T}/k.jsonl"
 ok "$(field -1 session answers context_tokens)" "s-hand 2 30000" "手で打った tier_load.py"
 
+# 起動から入れ替わりまでを 1 つの turn で走り切った会話は Stop が 1 度も来ない。 次の会話の SessionStart が、
+# 会話の始まりに置いた印から、 起動の行と締めの行を会話した側の階層・タブ・子で 1 本ずつ書く
+of_start() { python3 -c 'import json,sys;r=[json.loads(l) for l in open(sys.argv[1])];print(";".join(" ".join(str(x.get(k)) for k in sys.argv[3:]) for x in r if x["session"]==sys.argv[2] and x["phase"]=="startup"))' "${LOG}" "$@"; }
+count() { echo "$(of_start "$1" phase | grep -o startup | wc -l | tr -d ' ') $(of "$1" phase | grep -o close | wc -l | tr -d ' ')"; }
+open_conversation() { SOURCE=startup CLAUDE_PROJECT_DIR="${T}/alpha" hook SessionStart "$1" "${T}/$1.jsonl"; }
+one_turn() { # <session>   (= 起動の読みの後、 知らせを受けて同じ turn で skill session-end を呼び、 入れ替わる。 締めの封筒は来ない)
+    cat > "${T}/$1.jsonl" <<'EOF10'
+{"type":"user","message":{"content":"Automatic session rollover, sent by the client\n<session-rollover phase=\"start\">"}}
+{"type":"assistant","message":{"id":"u1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/alpha/rules/always.md"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":0}}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"x"}]}}
+{"type":"assistant","message":{"id":"u2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000,"output_tokens":100}}}
+{"type":"attachment","attachment":{"type":"queued_command","prompt":"<pasted_content id=\"5c98\">\nSent by the client\n<session-rollover phase=\"notice\">"}}
+{"type":"assistant","message":{"id":"u3","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"output_tokens":0}}}
+{"type":"assistant","message":{"id":"u4","content":[{"type":"tool_use","name":"Skill","input":{"skill":"session-end"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":4000,"output_tokens":10}}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"x"}]}}
+{"type":"assistant","message":{"id":"u5","content":[{"type":"tool_use","name":"Bash","input":{"command":"tabs rollover continue"}}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":5000,"output_tokens":0}}}
+EOF10
+}
+TIER=tiers/P PWA_SID=ses_one open_conversation s-one
+one_turn s-one
+age "${T}/s-one.jsonl" 600
+PWA_SID=ses_next open_conversation s-after
+ok "$(count s-one)" "0 0" "前景の命令が走りうる間 (10 分) しか静かでない会話は拾わない"
+age "${T}/s-one.jsonl" 1200
+TIER=tiers/Q PWA_SID=ses_next open_conversation s-after
+ok "$(of_start s-one kind answers context_tokens after_cut_context_tokens turn_answers tier tab child)" \
+   "rollover 2 2000 3000 5 tiers/P ses_one False" "Stop の無い会話の起動の行"
+ok "$(of s-one kind answers used_weighted tier tab)" "rollover 2 950 tiers/P ses_one" "締めの行は skill session-end を呼んだ応答から後"
+open_conversation s-after2
+hook Stop s-one "${T}/s-one.jsonl"
+ok "$(count s-one)" "1 1" "拾った会話は二度書かない"
+
+# 締めの封筒が届いた会話も、 締めの行は 1 本だけ
+open_conversation s-env
+one_turn s-env
+hook UserPromptSubmit s-env "${T}/s-env.jsonl" "${CLOSE}"
+{ echo "${envelope}"; reply v1 1000 20; } >> "${T}/s-env.jsonl"
+age "${T}/s-env.jsonl" 600
+open_conversation s-after3
+ok "$(count s-env)" "0 1" "封筒の締めは 5 分で書く"
+age "${T}/s-env.jsonl" 1200
+open_conversation s-after4
+ok "$(count s-env) $(of s-env answers used_weighted) $(left s-env)" "1 1 1 200 gone" "起動の行を足しても締めの行は増えない"
+
+# 知らせの無い session-end (= 手で打った「終わり」) は締めに数えない
+open_conversation s-hand-close
+one_turn s-hand-close
+grep -v 'phase=\\"notice' "${T}/s-hand-close.jsonl" > "${T}/no-notice" && mv "${T}/no-notice" "${T}/s-hand-close.jsonl"
+age "${T}/s-hand-close.jsonl" 1200
+open_conversation s-after8
+ok "$(count s-hand-close)" "1 0" "知らせの無い締めは起動の行だけ"
+
+# 締めの目印が無い会話 (子が知らせで入れ替わる形) は起動の行だけ。 応答の無い会話は何も書かない
+AGENT_CHILD=1 open_conversation s-kid
+reply k1 900 0 > "${T}/s-kid.jsonl"
+open_conversation s-mute
+echo '{"type":"user","message":{"content":"Tab opened by the client"}}' > "${T}/s-mute.jsonl"
+age "${T}/s-kid.jsonl" 1200
+age "${T}/s-mute.jsonl" 1200
+open_conversation s-after5
+ok "$(count s-kid) $(of_start s-kid child status_check)" "1 0 True False" "目印の無い会話は起動の行だけ"
+ok "$(count s-mute)" "0 0" "応答の無い会話は書かない"
+
+# Stop が来た会話は起動の印を残さず、 後から拾い直さない
+open_conversation s-live
+reply l1 900 0 > "${T}/s-live.jsonl"
+hook Stop s-live "${T}/s-live.jsonl"
+age "${T}/s-live.jsonl" 1200
+open_conversation s-after6
+ok "$(count s-live) $([ -f "${MARKS}/s-live.start" ] && echo kept || echo gone)" "1 0 gone" "Stop が書いた会話の印は消える"
+
+# 記録ができないまま 7 日を過ぎた起動の印は消す
+open_conversation s-never
+age "${MARKS}/s-never.start" $((8 * 86400))
+open_conversation s-after7
+ok "$([ -f "${MARKS}/s-never.start" ] && echo kept || echo gone)" "gone" "古い起動の印は消す"
+
 echo "fixed-cost: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

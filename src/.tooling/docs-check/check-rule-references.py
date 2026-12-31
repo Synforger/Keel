@@ -37,12 +37,13 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".tooling", "lib"))
 from load_list import read_root_list, shared_files  # noqa: E402
-from tier_paths import tier_files  # noqa: E402
+from tier_paths import holding_tiers, tier_folders  # noqa: E402
 
 TARGET_GLOBS = [
     "CLAUDE.md",
@@ -282,15 +283,23 @@ def section_missing(token: str, tier: str):
     return f"{rel} § {section}" if seen_file else None
 
 
-def main() -> int:
-    verbose = "--verbose" in sys.argv
+def target_paths(only: Collection[str] | None) -> list[str]:
+    """測る file。 `only` (根からの相対) を渡すと、 その中の対象の file だけで、 ほかの段は歩かない。"""
+    root = Path(ROOT)
+    folders = (tier_folders(root, with_templates=True) if only is None
+               else holding_tiers(root, only, with_templates=True)[0])
+    targets = [p for pat in TARGET_GLOBS for p in sorted(glob.glob(os.path.join(ROOT, pat)))]
+    targets += [str(p) for pat in TIER_GLOBS for folder in folders for p in sorted(folder.glob(pat))]
+    return targets if only is None else [p for p in targets if Path(os.path.relpath(p, ROOT)).as_posix() in only]
+
+
+def missing_references(only: Collection[str] | None = None) -> tuple[list[tuple[str, str]], int]:
+    """(file, 無い参照) の並びと、 測った参照の数。"""
     checked = 0
     missing = []
     kept_out = kept_out_shared()
 
-    targets = [p for pat in TARGET_GLOBS for p in sorted(glob.glob(os.path.join(ROOT, pat)))]
-    targets += [str(p) for pat in TIER_GLOBS for p in tier_files(Path(ROOT), pat, with_templates=True)]
-    for path in targets:
+    for path in target_paths(only):
         rel = os.path.relpath(path, ROOT)
         tier = tier_root(rel)
         try:
@@ -316,6 +325,17 @@ def main() -> int:
             if not resolve(token, tier, external):
                 missing.append((rel, token))
 
+    return missing, checked
+
+
+def findings(only: Collection[str] | None = None) -> list[tuple[str, str]]:
+    """無い参照ごとの (file, 参照)。"""
+    return missing_references(only)[0]
+
+
+def main() -> int:
+    verbose = "--verbose" in sys.argv
+    missing, checked = missing_references()
     for rel, token in missing:
         print(f"{rel}\t{token}")
     if verbose:

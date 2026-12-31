@@ -16,6 +16,8 @@ file の中身を読むのは 1 回だけで足りるので、 ここで全部�
     pass 行の message は件数 (= shell 側で加算する)。
 
 判定と文言は docs-check.sh の元実装と 1 対 1。 出力順も元の loop 順を保つ。
+commit の検査 (commit/check_staged_docs.py) は `named_rows` に stage した file を渡し、 1 つの file の中身で決まる
+step (1・2・5) だけをその file に当てる (= 木を歩かない)。
 """
 
 import fnmatch
@@ -31,7 +33,7 @@ TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 ROOT = TOOL_ROOT
 sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
 from nested_checkouts import SCRATCH_DIR, walk_tree  # noqa: E402
-from tier_paths import refused_tiers, tier_prefix  # noqa: E402
+from tier_paths import holding_tiers, refused_tiers, tier_prefix  # noqa: E402
 
 # 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 在る時だけ読む
 TEMPLATE_DIR = "tiers/_template-tier"
@@ -153,16 +155,67 @@ def collect(local_excludes):
                 basenames.add(name)
             if name == "_README.md":
                 readme_list.append(path)
-            if not name.endswith(".md") or name == "CLAUDE.md" or in_tooling:
-                continue
-            if any(seg in path for seg in ("/journal/", "/drafts/", "/_template")):
-                continue
-            if is_history_log(dirpath, name):
-                continue
-            if any(fnmatch.fnmatch(path, pat) for pat in local_excludes):
-                continue
-            md_list.append(path)
+            if is_checked_document(dirpath, path, name, local_excludes):
+                md_list.append(path)
     return sorted(md_list), readme_list, basenames
+
+
+def is_checked_document(dirpath, path, name, local_excludes):
+    """歩いた先の file `name` (path は `./` で始まる) が、 検査対象の .md か。"""
+    if not name.endswith(".md") or name == "CLAUDE.md" or path.startswith("./.tooling/"):
+        return False
+    if any(seg in path for seg in ("/journal/", "/drafts/", "/_template")):
+        return False
+    if is_history_log(dirpath, name):
+        return False
+    return not any(fnmatch.fnmatch(path, pat) for pat in local_excludes)
+
+
+def read_local_excludes(path):
+    """派生固有除外の file (= 1 行 1 path pattern、 base には混入させない) の pattern。"""
+    if not path or not os.path.exists(path):
+        return []
+    stripped = (line.split("#", 1)[0].strip() for line in read_lines(path))
+    return [line for line in stripped if line]
+
+
+def read_documents(md_list):
+    """file の中身は 1 度だけ読む (= step 1 / 2 / 4 / 5 が同じものを見る)。"""
+    cache = {}
+    for f in md_list:
+        try:
+            with open(f, "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        lines = text.split("\n")
+        cache[f] = {"size": len(raw), "lines": lines, "fm": frontmatter(lines)}
+    return cache
+
+
+def named_rows(root, names, local_excludes_file=None):
+    """`names` (root からの相対) の file だけに step 1 / 2 / 5 を当てた行。 木は歩かず、 全体の走査が見ない file
+    (番人が拒む段の物を含む) は、 ここでも見ない。 cwd は root にする。"""
+    global ROOT
+    ROOT = os.path.abspath(root)
+    os.chdir(ROOT)
+    out.clear()
+    excludes = read_local_excludes(local_excludes_file)
+    _, refused = holding_tiers(Path(ROOT), names)
+    md_list = []
+    for name in names:
+        path = "./" + name
+        if any(Path(ROOT, name).is_relative_to(folder) for folder in refused) or os.path.isdir(path) or not os.path.lexists(path):
+            continue
+        if is_checked_document(os.path.dirname(path), path, os.path.basename(path), excludes):
+            md_list.append(path)
+    md_list.sort()
+    cache = read_documents(md_list)
+    check_frontmatter(md_list, cache)
+    check_capacity(md_list, cache, with_claude_md="CLAUDE.md" in names)
+    check_placeholders(md_list, cache)
+    return list(out)
 
 
 def main():
@@ -176,30 +229,18 @@ def main():
 
     os.chdir(ROOT)
 
-    # 派生固有除外 (= 1 行 1 path pattern、 base には混入させない)
-    local_excludes = []
-    lx = args.get("--local-excludes")
-    if lx and os.path.exists(lx):
-        for line in read_lines(lx):
-            line = line.split("#", 1)[0].strip()
-            if line:
-                local_excludes.append(line)
+    md_list, readme_list, all_basenames = collect(read_local_excludes(args.get("--local-excludes")))
+    cache = read_documents(md_list)
+    check_frontmatter(md_list, cache)
+    check_capacity(md_list, cache, with_claude_md=True)
+    check_index(readme_list)
+    check_dead_links(md_list, cache, all_basenames)
+    check_placeholders(md_list, cache)
+    sys.stdout.write("\n".join(out) + ("\n" if out else ""))
 
-    md_list, readme_list, all_basenames = collect(local_excludes)
 
-    # file の中身は 1 度だけ読む (= step 1 / 2 / 4 / 5 が同じものを見る)
-    cache = {}
-    for f in md_list:
-        try:
-            with open(f, "rb") as fh:
-                raw = fh.read()
-        except OSError:
-            continue
-        text = raw.decode("utf-8", errors="replace")
-        lines = text.split("\n")
-        cache[f] = {"size": len(raw), "lines": lines, "fm": frontmatter(lines)}
-
-    # ===== 1. frontmatter =====
+def check_frontmatter(md_list, cache):
+    """step 1: frontmatter。"""
     passes = 0
     for f in md_list:
         entry = cache.get(f)
@@ -218,9 +259,11 @@ def main():
         passes += 1
     emit(1, "pass", passes)
 
-    # ===== 2. capacity =====
+
+def check_capacity(md_list, cache, *, with_claude_md):
+    """step 2: capacity。"""
     claude_md = os.path.join(ROOT, "CLAUDE.md")
-    if os.path.exists(claude_md):
+    if with_claude_md and os.path.exists(claude_md):
         size = os.path.getsize(claude_md)
         if size > 17408:
             emit(2, "fail", f"CLAUDE.md: {size} bytes > 17KB limit")
@@ -253,7 +296,9 @@ def main():
         else:
             emit(2, "fail", f"{f}: {size} bytes > declared capacity {num.group()}KB")
 
-    # ===== 3. _README.md 索引整合 =====
+
+def check_index(readme_list):
+    """step 3: _README.md 索引整合。"""
     for readme in readme_list:
         try:
             body = open(readme, encoding="utf-8", errors="replace").read()
@@ -275,7 +320,9 @@ def main():
             if name not in body and base not in body:
                 emit(3, "warn", f"{readme}: sibling {name} not mentioned (missing from the index?)")
 
-    # ===== 4. dead link =====
+
+def check_dead_links(md_list, cache, all_basenames):
+    """step 4: dead link。"""
     # 引き先の basename 索引は collect() が走査 1 回で作ったものを使う。
     # 階層が `## repo` で宣言した work repo の file 名も在り扱い (= 宣言の読み方は参照検査と同じ実装)
     repo_names = work_repo_basenames()
@@ -316,7 +363,9 @@ def main():
             if ref == first_seg or os.path.isdir(first_seg):
                 emit(4, "warn", f"{f}: dead link → {ref}")
 
-    # ===== 5. 雛形 placeholder の残り =====
+
+def check_placeholders(md_list, cache):
+    """step 5: 雛形 placeholder の残り。"""
     placeholders = set()
     for dirpath, _dirnames, filenames in os.walk(os.path.join(ROOT, TEMPLATE_DIR)):
         for name in filenames:
@@ -349,8 +398,6 @@ def main():
                     emit(5, "fail", f"{f}: leftover placeholder -> {no}:{line}")
     else:
         emit(5, "warn", f"placeholder truth ({TEMPLATE_DIR}) is empty, skipping")
-
-    sys.stdout.write("\n".join(out) + ("\n" if out else ""))
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ commit_in() { # <repo> <file> <subject>
 AGENT="${T}/agent"
 mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home"
 cp "${TOOLING}/session-end/extract-artifact-index.sh" "${AGENT}/.tooling/session-end/"
-cp "${TOOLING}/lib/guard-may-write.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/guard-may-write.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/record_folders.py" "${AGENT}/.tooling/lib/"
 tgit -C "${AGENT}" init -q
 echo "tiers/OWN/" > "${AGENT}/.gitignore"
 commit_in "${AGENT}" "rules/always.md" "parent tier"
@@ -80,7 +80,7 @@ AGENT="${T}/tiers-agent"
 python3 "${TOOLING}/tests/helpers/sample_tree.py" "${AGENT}"
 mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib"
 cp "${TOOLING}/session-end/extract-artifact-index.sh" "${AGENT}/.tooling/session-end/"
-cp "${TOOLING}/lib/guard-may-write.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/guard-may-write.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/record_folders.py" "${AGENT}/.tooling/lib/"
 tgit -C "${AGENT}" init -q
 commit_tier() { # <subject> <pathspec>... (= その階層の file だけを 1 本の commit にする)
     local subject="$1"

@@ -1,6 +1,7 @@
 """test-usage-records-cache.sh が呼ぶ probe: 会話の記録 1 本を窓を変えて読み、数えた応答の数と、file を開いた回数を出す。
 
 HOME の下の `.claude/projects/-Users-x-agents-alpha/s1.jsonl` を使い、引数は lib の folder と file の path。
+3 つ目の引数が `read` の時は、記録に手を付けずに 1 回だけ読む (= 別の process が disk の控えを読む形)。
 """
 
 import builtins
@@ -45,6 +46,9 @@ def append_answer(identifier: str, iso_time: str, output_tokens: int) -> None:
 
 
 builtins.open = counting_open
+if sys.argv[3:] == ["read"]:
+    print(answers_in(0), f"opens={OPEN_COUNT['count']}")
+    raise SystemExit(0)
 os.utime(RECORD, (4_000_000_000, 4_000_000_000))
 print("wide", answers_in(0))
 print("narrow", answers_in(1500))

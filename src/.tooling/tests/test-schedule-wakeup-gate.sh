@@ -1,6 +1,6 @@
 #!/bin/bash
-# test-schedule-wakeup-gate.sh - schedule_wakeup_gate.py lets ScheduleWakeup through only after the operator typed /loop
-# in that conversation, and always lets `stop: true` through. Feeds made-up prompts and tool calls with the marks in a
+# test-schedule-wakeup-gate.sh - schedule_wakeup_gate.py lets ScheduleWakeup and a bare background `sleep` through only after
+# the operator typed /loop in that conversation, and always lets `stop: true` and a wait on a condition through. Feeds made-up prompts and tool calls with the marks in a
 # temp folder, and checks where the hook denies and where it stays silent. One FAIL line per miss.
 set -u
 HOOK="$(cd "$(dirname "$0")/.." && pwd)/hooks/schedule_wakeup_gate.py"
@@ -54,6 +54,22 @@ expect "a /loop in another tab's message does not count" deny "$(wake relayed "$
 say pasted '"<pasted_content id=\"1\">\n/loop 5m\n</pasted_content id=\"1\">"'
 expect "a pasted /loop does not count" deny "$(wake pasted "${AGAIN}")"
 expect "a mark is per conversation" deny "$(wake other "${AGAIN}")"
+
+# shell <session> <tool_input json>
+shell() {
+    printf '{"hook_event_name":"PreToolUse","session_id":"%s","tool_name":"Bash","tool_input":%s}' "$1" "$2" | python3 "${HOOK}"
+}
+for alarm in '{"command":"sleep 5","run_in_background":true}' '{"command":"sleep 20 && echo done","run_in_background":true}' \
+             '{"command":"sleep 60; tabs children","run_in_background":true}' '{"command":"sleep 300"}' '{"command":"sleep 5m"}'; do
+    expect "an alarm is refused: ${alarm}" deny "$(shell plain "${alarm}")"
+done
+for work in '{"command":"until test -f x; do sleep 5; done","run_in_background":true}' '{"command":"sleep 2; cat log"}' \
+            '{"command":"make && sleep 5","run_in_background":true}' '{"command":"echo sleep 300"}' '{"command":"sleep $N"}' '{}'; do
+    expect "a wait that is not an alarm passes: ${work}" pass "$(shell plain "${work}")"
+done
+say paced '"/loop 5m /check-ci"'
+expect "the operator's /loop lets the sleep through" pass "$(shell paced '{"command":"sleep 300","run_in_background":true}')"
+expect "the sleep leaves the loop on" pass "$(wake paced "${AGAIN}")"
 
 printf '{"hook_event_name":"PreToolUse","session_id":"x","tool_name":"Bash","tool_input":{"command":"ls"}}' \
     | python3 "${HOOK}" | grep -q deny && { echo "FAIL other tools pass"; fails=$((fails + 1)); }

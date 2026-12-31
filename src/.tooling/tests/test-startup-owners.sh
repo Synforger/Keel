@@ -268,7 +268,7 @@ if [ "${out}" = 'others: plan_budget 1 (owner normal)' ]; then ok; else bad 'a m
 
 # 2e. 派生の宣言 row-owners.txt: 書いた行の持ち主はその階層になり、 書かない行は今のまま
 cat > "${STEPS}.declared" <<'EOF'
-guard_deploy: STALE (running abc, origin/develop def)
+agent_guard: STALE (running abc, origin/develop def)
 platform_check: 1 finding(s)
 clone_deploy(claude-pwa-client): BEHIND 1 commit(s) vs origin/develop (abc fix)
 git_guard: DISARMED
@@ -295,10 +295,10 @@ printf 'guard_trials tiers/P1\n' > "${ROW_OWNERS_FILE}"
 has_declared 'the declared tier sees the overdue trial of the guard' tiers/P1 '^guard_trials: RECORDS ONLY'
 has_declared 'normal gets the overdue trial as others, naming its owner' normal '^others: guard_trials 1 \(owner tiers/P1\)$'
 
-printf '# a comment\n\nguard_deploy tiers/P1\n' > "${ROW_OWNERS_FILE}"
-has_declared 'the declared tier sees the guard_deploy warning as it is' tiers/P1 '^guard_deploy: STALE \(running abc'
-has_declared 'normal gets the declared row as others, naming its owner' normal '^others: guard_deploy 1 \(owner tiers/P1\)$'
-lacks_declared 'normal is not shown the declared row' normal '^guard_deploy:'
+printf '# a comment\n\nagent_guard tiers/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees the agent_guard warning as it is' tiers/P1 '^agent_guard: STALE \(running abc'
+has_declared 'normal gets the declared row as others, naming its owner' normal '^others: agent_guard 1 \(owner tiers/P1\)$'
+lacks_declared 'normal is not shown the declared row' normal '^agent_guard:'
 has_declared 'a row the declaration does not name stays with normal' normal '^git_guard: DISARMED'
 has_declared 'the declared tier gets an undeclared row as others of normal' tiers/P1 '^others: git_guard 1 \(owner normal\)$'
 
@@ -322,10 +322,10 @@ printf 'tool_actions(claude-pwa-client) normal\nci_speed(other-tool) tiers/P1\n'
 has_declared 'a row can be declared back to normal' normal '^tool_actions\(claude-pwa-client\): RED'
 has_declared 'a tool with no owner in the deploy declaration can be declared' tiers/P1 '^ci_speed\(other-tool\): checks'
 
-printf 'guard_deploy\nguard_deploy tiers/P1 extra\n' > "${ROW_OWNERS_FILE}"
+printf 'agent_guard\nagent_guard tiers/P1 extra\n' > "${ROW_OWNERS_FILE}"
 out="$(declared normal)"
 if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'lines that are not two words are skipped' "${out}"; fi
-printf 'guard_deploy tiers/P1 \377\n' > "${ROW_OWNERS_FILE}"
+printf 'agent_guard tiers/P1 \377\n' > "${ROW_OWNERS_FILE}"
 out="$(declared normal)"
 if [ "${out}" = "${without_declaration}" ]; then ok; else bad 'a declaration that is not utf-8 changes nothing' "${out}"; fi
 rm "${ROW_OWNERS_FILE}"
@@ -344,9 +344,9 @@ fi
 # 差し替えの無い時に読むのは agent の folder の .tooling/startup/row-owners.txt
 PLACED="${T}/placed"
 mkdir -p "${PLACED}/.tooling/startup" "${PLACED}/tiers/P1"
-printf 'guard_deploy tiers/P1\n' > "${PLACED}/.tooling/startup/row-owners.txt"
+printf 'agent_guard tiers/P1\n' > "${PLACED}/.tooling/startup/row-owners.txt"
 out="$(env -u ROW_OWNERS_FILE AGENT_TIER=normal AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${PLACED}" "${STEPS}.declared")"
-if grep -qE '^others: guard_deploy 1 \(owner tiers/P1\)$' <<< "${out}"; then ok; else bad 'the declaration is read from the agent folder' "${out}"; fi
+if grep -qE '^others: agent_guard 1 \(owner tiers/P1\)$' <<< "${out}"; then ok; else bad 'the declaration is read from the agent folder' "${out}"; fi
 
 # 3. どの階層にも持ち主の無い行はそのまま出る
 has 'weekly_audit is never routed' tiers/P1 '^weekly_audit: NEW in 1 repo'

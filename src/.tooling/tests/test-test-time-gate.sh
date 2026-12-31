@@ -586,6 +586,9 @@ for named in \
     "uv run pytest -n 4 tests/test_a.py" \
     "vitest run src/a.test.ts" \
     "python3 .tooling/runners/heavy_run.py --label t -- bats -f 'name' tests/test-a.bats" \
+    'FILES="tests/test-a.bats tests/test-b.bats"; bats $FILES' \
+    $'export FILES=\'tests/test-a.bats tests/test-b.bats\'\nheavy-run --label t -- bats "${FILES}"' \
+    'A=tests/test-a.bats; FILES="$A tests/test-b.bats" && pytest -q $FILES' \
     "heavy-run --label t -- pytest tests/test_a.py::test_x"; do
     reset
     out="$(hook PreToolUse sA n1 "${named}" ${NOON})"
@@ -610,7 +613,19 @@ for whole in \
     "bats --version; bats -r tests" \
     "pytest -v tests" \
     "pytest --version && pytest -q" \
-    "heavy-run --label t -- bats tests/"; do
+    "heavy-run --label t -- bats tests/" \
+    'bats $FILES' \
+    'FILES=$(ls tests/test-a.bats); bats $FILES' \
+    'FILES=$(cat list.txt); bats $FILES' \
+    'FILES=`cat list.txt`; bats $FILES' \
+    'FILES="$UNKNOWN"; bats $FILES' \
+    'FILES=(tests/test-a.bats); bats "${FILES[@]}"' \
+    'FILES=tests; bats $FILES' \
+    'FILES="tests/*.bats"; bats $FILES' \
+    'FILES=tests/test-a.bats; FILES=$(ls tests); bats $FILES' \
+    'FILES=tests/test-a.bats; for FILES in tests; do bats $FILES; done' \
+    'FILES=tests/test-a.bats; read -r FILES < list; bats $FILES' \
+    'FILES=tests/test-a.bats bats $FILES'; do
     reset
     out="$(hook PreToolUse sA n2 "${whole}" ${NOON})"
     check "名指しの無い呼びは all なら断る: ${whole}" denied <<< "${out}"

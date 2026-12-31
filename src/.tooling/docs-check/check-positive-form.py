@@ -16,13 +16,14 @@
 """
 import re
 import sys
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from md_fences import fence_states  # noqa: E402
 from skill_files import skill_files  # noqa: E402
-from tier_paths import tier_files, tier_folders  # noqa: E402
+from tier_paths import holding_tiers, tier_folders  # noqa: E402
 
 # 打ち消しの語尾 (= 節の末尾に来た時だけ主文を否定形にする)
 NEGATIVE_TAIL = re.compile(
@@ -44,13 +45,14 @@ DROP = [
 EXEMPT_PREFIX = ("Why", "How", "why", "how")
 
 
-def rule_files() -> list[Path]:
-    """検査対象 = 常時 load と skill のルール本体、 および起動手順の真値。"""
+def rule_files(tiers: Sequence[Path] | None = None) -> list[Path]:
+    """検査対象 = 常時 load と skill のルール本体、 および起動手順の真値。 `tiers` は見る段 (省くと全部の段)。"""
+    folders = tier_folders(ROOT) if tiers is None else tiers
     out = [ROOT / "CLAUDE.md"]
     out.extend(ROOT.glob("rules/base.md"))
     out.extend(ROOT.glob("rules/always.md"))
-    out.extend(tier_files(ROOT, "rules/always.md"))
-    for folder in [ROOT, *tier_folders(ROOT)]:
+    out.extend(path for folder in folders for path in sorted(folder.glob("rules/always.md")))
+    for folder in [ROOT, *folders]:
         out.extend(skill_files(folder))
     keep = []
     for p in out:
@@ -134,13 +136,24 @@ def selftest() -> int:
     return 0 if ok else 1
 
 
+def findings(only: Collection[str] | None = None) -> list[tuple[str, str]]:
+    """違反ごとの (path:行, message)。 `only` (根からの相対) を渡すと、 その file だけを見て、 ほかの段は歩かない。"""
+    tiers = None if only is None else holding_tiers(ROOT, only)[0]
+    found = []
+    for f in rule_files(tiers):
+        rel = f.relative_to(ROOT)
+        if only is not None and rel.as_posix() not in only:
+            continue
+        for lineno, clause in violations_in(f.read_text(encoding="utf-8")):
+            found.append((f"{rel}:{lineno}", f"主文が否定形: 「{clause}」 を何をするかの形で書く"))
+    return found
+
+
 def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
-    for f in rule_files():
-        for lineno, clause in violations_in(f.read_text(encoding="utf-8")):
-            rel = f.relative_to(ROOT)
-            print(f"{rel}:{lineno}\t主文が否定形: 「{clause}」 を何をするかの形で書く")
+    for path, message in findings():
+        print(f"{path}\t{message}")
     return 0
 
 

@@ -3,7 +3,7 @@
 # 台帳を置き、 見本の計画 (終わった 2 本・走っている 1 本・始めていない 1 本・読めない行 2 本) から、
 # 単位ごとの 見込み・実績・状態 の行、 見込みと実績の計、 台帳の計画の上限までの残り、 終わった単位の 実績 ÷ 見込み
 # (2 倍を超えた物に印)、 読めなかった行の数が出る事、 頭のタブから並べて回す単位を `unit start --tab` で別の子のタブにすると実績が重ならない事、 実績は % だけで $ を出さない事、 走っている単位の実績はそのタブと子の会話から
-# 今の物差しで積む事、 `unit start|end --plan <md>` が状態の列の無い走りの表の番号を記録し、 計画ごとに数えて設定の計画の同じ番号と混ざらない事、 2 台で使う口座の実績に ≤ が付く事、 計画の file が読めない・表が無い時は理由を出して終了コード 1 になる事を確かめる。
+# 今の物差しで積む事、 単位の表の `Deck の行` の欄が名指した行の見積もりと実績が Deck の一覧 1 回で単位ごとに並び、 値の欠けは「無し」で 2 倍超に印が付く事、 `unit start|end --plan <md>` が状態の列の無い走りの表の番号を記録し、 計画ごとに数えて設定の計画の同じ番号と混ざらない事、 2 台で使う口座の実績に ≤ が付く事、 計画の file が読めない・表が無い時は理由を出して終了コード 1 になる事を確かめる。
 #
 #   bash .tooling/tests/test-plan-cost.sh
 set -uo pipefail
@@ -19,6 +19,7 @@ unset CLAUDE_CONFIG_DIR PWA_SID
 export AGENT_PLATFORM_ROOT="${T}/platform"
 export OPERATOR_DECK_TABS="${T}/bin/no-such-tabs"
 export USAGE_COST_TABS="${T}/bin/no-such-tabs"
+export PLAN_DECK_TABS="${T}/bin/no-such-tabs"
 LOG="${AGENT_PLATFORM_ROOT}/state/statusline/rate-limits.jsonl"
 RUNS="${AGENT_PLATFORM_ROOT}/state/plan-run/units.jsonl"
 SESSIONS="${HOME}/.claude/projects/-Users-x-agents-alpha"
@@ -172,6 +173,43 @@ check_exit "a plan file that cannot be read exits 1" 1 status "${T}/no-such.md"
 printf '## 表なし\n| 単位 | 中身 |\n|---|---|\n| A1 | x |\n' > "${T}/no-estimate.md"
 check "a plan without an estimate table says so" 'plan_cost: 見積もりの表が見つからない' status "${T}/no-estimate.md"
 check_exit "a plan without an estimate table exits 1" 1 status "${T}/no-estimate.md"
+
+# Deck の行の見積もりと実績: 作り物の tabs は呼ばれた語を残し、 決まった一覧を返す
+mkdir -p "${T}/bin"
+cat > "${T}/bin/deck-tabs" <<TABS
+#!/bin/bash
+echo "\$*" >> "${T}/deck-calls"
+cat "${T}/deck.json"
+TABS
+chmod +x "${T}/bin/deck-tabs"
+deck_row() { # <帳面> <番号> <見積もり 頭> <子> <実績 頭> <子>
+    printf '{"book":"%s","id":%s,"estimate_head_pct":%s,"estimate_children_pct":%s,"actual_head_pct":%s,"actual_children_pct":%s}' "$@"
+}
+printf '{"items":[%s,%s,%s,%s]}' "$(deck_row personal 1 0.1 0.3 0.5 0.5)" "$(deck_row personal 2 0.2 0.0 0.4 0.0)" \
+    "$(deck_row work 3 0.25 0.0 null null)" "$(deck_row personal 4 0.1 0.0 0.2 0.0)" > "${T}/deck.json"
+cat > "${T}/deck.md" <<'DECK'
+| 単位 | 中身 | 見積もり | Deck の行 |
+|---|---|---|---|
+| D1 | 2 倍を超えた | 1% | personal#1 |
+| D2 | 実績の無い行 | 1% | work#3 |
+| D3 | 2 本の和 | 1% | personal#2・personal#4 |
+| D4 | 名指し無し | 1% | - |
+| D5 | 一覧に無い行 | 1% | personal#99 |
+| D6 | 片方に実績が無い | 1% | personal#1, work#3 |
+DECK
+export PLAN_DECK_TABS="${T}/bin/deck-tabs"
+DECK_OUT='D1 personal#1: 見積もり 0\.40%・実績 1\.00%・2\.50 倍 ⚠.*D2 work#3: 見積もり 0\.25%・実績 無し.*D3 personal#2・personal#4: 見積もり 0\.30%・実績 0\.60%・2\.00 倍.  D4: 無し \(行の名指しが無い\).*D5 personal#99: 無し \(一覧に無い行: personal#99\).*D6 personal#1・work#3: 見積もり 0\.65%・実績 無し.*超えた 1 本 / 比べられた 2 本'
+check "status lines up the Deck rows of each unit and marks more than twice" "${DECK_OUT}" status "${T}/deck.md"
+rm -f "${T}/deck-calls"
+check "the Deck rows are shown with the plan" 'Deck の行のずれ' status "${T}/deck.md"
+if [ "$(cat "${T}/deck-calls")" = "deck list --state all --book personal,work --json" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL Deck is read by one list: $(cat "${T}/deck-calls")"; fi
+rm -f "${T}/deck-calls"
+check "a plan that names no Deck row says so" 'Deck の行のずれ: 無し \(単位の表の `Deck の行`' status "${PLAN}"
+if [ ! -e "${T}/deck-calls" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL Deck is read for a plan without rows"; fi
+echo 'no answer' > "${T}/deck.json"
+check "a list that cannot be read is said, not filled" 'Deck の行のずれ: 無し \(Deck の一覧を引けない: 返事が読めない: no answer\)' status "${T}/deck.md"
+export PLAN_DECK_TABS="${T}/bin/no-such-tabs"
+check "without tabs the Deck rows are said to be absent" 'Deck の行のずれ: 無し \(Deck の一覧を引けない: `tabs` の命令が無い\)' status "${T}/deck.md"
 
 echo "pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

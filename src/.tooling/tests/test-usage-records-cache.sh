@@ -1,5 +1,6 @@
 #!/bin/bash
 # .tooling/lib/usage_records.py が、 会話の記録 1 本を窓を変えて何度読んでも 1 回しか開かず、 数える応答は窓ごとに今までと同じである事の test。 7 日枠の行の file も同じに 1 回だけ開く事。
+# 次の process は disk の控えを返して記録を開かず、 控えが壊れた・形が違う・書けない、 記録が伸びた・行の途中まで書かれた・消えた時も、 値が記録を読んだ時と同じである事。
 # 窓の外で出た同じ応答の行は、 窓の中の行を数える (= 先に 1 つへ畳まない) 事、 file が育ったら読み直して足す事も確かめる。
 # 作り物の HOME に会話の記録を 1 本置き、 helpers/usage_records_probe.py が窓を変えて読んだ結果を出す。
 #
@@ -43,6 +44,40 @@ check "the limit file was opened once for those reads" "limit_opens 1"
 check "a caller that empties the list it got does not empty what is kept" "limit_rows_after_caller_clears 1"
 check "a limit file that grew is read again" "limit_rows_grown 2"
 check "the grown limit file was opened a second time" "limit_opens_after_growth 2"
+
+# ここから先は別の process が読む。 控えは上の流しが置いた物
+STORE="${AGENT_PLATFORM_ROOT}/state/token-usage/usage-rows"
+again() { python3 "${TESTS}/helpers/usage_records_probe.py" "${LIB}" "${RECORD}" read 2>&1; }
+is() { # <名前> <期待する行>
+    out="$(again)"
+    check "$1" "$2"
+}
+entry() { ls "${STORE}"/*.json; }
+is "a new process answers from the kept rows without opening the record" "n=4 cost=21.0000 opens=0"
+echo 'not json' > "$(entry)"
+is "a broken entry is read over from the record" "n=4 cost=21.0000 opens=1"
+is "the broken entry was replaced" "n=4 cost=21.0000 opens=0"
+head -c 60 "$(entry)" > "${T}/half" && cp "${T}/half" "$(entry)"
+is "an entry cut short is read over" "n=4 cost=21.0000 opens=1"
+python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["groups"]=[["a1","m-test",{},"",["soon"]]];json.dump(d,open(p,"w"))' "$(entry)"
+is "an entry whose rows have another shape is read over" "n=4 cost=21.0000 opens=1"
+python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["format"]=0;d["groups"]=[];json.dump(d,open(p,"w"))' "$(entry)"
+is "an entry of another format is read over" "n=4 cost=21.0000 opens=1"
+line='{"type": "assistant", "timestamp": "1970-01-01T01:00:00+00:00", "message": {"id": "h", "model": "m-test", "usage": {"output_tokens": 1000000}}}'
+printf '%s' "${line:0:70}" >> "${RECORD}"
+is "a record that ends in half a line counts the whole lines only" "n=4 cost=21.0000 opens=1"
+printf '%s\n' "${line:70}" >> "${RECORD}"
+is "the line that was completed is counted" "n=5 cost=26.0000 opens=1"
+touch "${STORE}/gone.json" && touch -t 200001010000 "${STORE}/gone.json"
+is "the kept rows are still answered after an old entry is dropped" "n=5 cost=26.0000 opens=0"
+check_true() { if "${@:2}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $1"; fi; }
+check_true "an entry older than the keeping span is removed" test ! -e "${STORE}/gone.json"
+rm -r "${STORE}" && : > "${STORE}"
+is "a store that cannot be written still answers from the record" "n=5 cost=26.0000 opens=1"
+rm "${STORE}"
+again > /dev/null
+rm "${RECORD}"
+is "a record that is gone is not counted from its kept rows" "n=0 cost=0.0000 opens=0"
 
 echo "test-usage-records-cache: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

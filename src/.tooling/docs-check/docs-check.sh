@@ -31,7 +31,7 @@ pass() { PASS=$((PASS+1)); }
 #
 # 検査対象 = 全 .md から以下を除いたもの:
 #   CLAUDE.md (= 根本 config、 frontmatter なし設計) / journal (= 履歴、 遡及修正しない)
-#   _template (= 雛形) / drafts (= 作業中ドラフト) / _scratch (= 残す前提の無い一時 file)
+#   _template (= 雛形) / drafts (= 作業中ドラフト) / _scratch (= 残す前提の無い一時 file) / 渡す物・もらった物 (= 操作者と渡し合う file)
 # 派生固有除外: .tooling/docs-check/local-excludes.txt (= 1 行 1 path pattern、 base に混入させない)
 SCAN_OUT=$(mktemp)
 trap 'rm -f "$SCAN_OUT"' EXIT

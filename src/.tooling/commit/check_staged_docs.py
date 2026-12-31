@@ -34,7 +34,7 @@ STATIC_CAPACITY = TOOLING / "startup" / "check-static-capacity.sh"
 LOCAL_EXCLUDES = ".tooling/docs-check/local-excludes.txt"
 sys.path.insert(0, str(TOOLING / "lib"))
 
-from nested_checkouts import CACHE_DIR_TAG, GIT_ENTRY, SCRATCH_DIR, is_nested_checkout  # noqa: E402
+from nested_checkouts import CACHE_DIR_TAG, GIT_ENTRY, UNTRACKED_DIRS, is_nested_checkout  # noqa: E402
 from tier_paths import holding_tiers  # noqa: E402
 
 # docs-scan の step のうち、1 つの md の中身だけで決まる赤 (1 = 頭書き、5 = 雛形の埋め忘れ)
@@ -88,7 +88,7 @@ def walked(root: Path, names: frozenset[str]) -> list[str]:
         folder = root
         for part in Path(name).parts[:-1]:
             folder = folder / part
-            if part in (GIT_ENTRY, SCRATCH_DIR) or is_nested_checkout(str(folder)) or (folder / CACHE_DIR_TAG).is_file():
+            if part in (GIT_ENTRY, *UNTRACKED_DIRS) or is_nested_checkout(str(folder)) or (folder / CACHE_DIR_TAG).is_file():
                 return False
         return True
 

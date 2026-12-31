@@ -61,6 +61,8 @@ Variables = dict[str, str | None]
 READ_SUBCOMMANDS = frozenset({
     "fetch", "show", "log", "diff", "status", "rev-parse", "ls-files", "ls-tree", "cat-file", "grep", "blame",
     "describe", "merge-base", "rev-list", "for-each-ref", "shortlog", "ls-remote", "show-ref", "help", "version", "merge-tree",
+    "cherry", "range-diff", "whatchanged", "show-branch", "name-rev", "diff-tree", "diff-index", "diff-files", "check-ignore",
+    "check-attr", "check-mailmap", "check-ref-format", "count-objects", "verify-commit", "verify-tag", "var",
 })
 #: `git update-ref -d` で消してよい名前の頭 (= origin の跡)
 TRACKING_REF_PREFIX = "refs/remotes/"

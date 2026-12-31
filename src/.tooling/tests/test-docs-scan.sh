@@ -85,6 +85,15 @@ check "下書き置き場の vision は検査しない" bash -c "! grep -qF '_sc
 (cd "${W}" && python3 "${CHECKS}/journal-integrity.py") > "${T}/scratch-journal.out" 2>&1
 check "段の日誌は今までどおり検査する" grep -qF "./journal/2026-12-31/session-01.md" "${T}/scratch-journal.out"
 check "下書き置き場の日誌は検査しない" bash -c "! grep -qF '_scratch' '${T}/scratch-journal.out'"
+# 操作者と渡し合う置き場の中も歩かない (= 頭書きの無い md を 1 本渡しただけで、 全部のタブの文書の検査が赤になった)
+for folder in 渡す物 もらった物; do
+    mkdir -p "${W}/tiers/A/${folder}/x"
+    printf 'no frontmatter\n' > "${W}/tiers/A/${folder}/x/note.md"
+done
+printf 'no frontmatter\n' > "${W}/notes/plain.md"
+python3 "${SCAN}" --root "${W}" > "${T}/handed.out" 2>&1
+check "渡し合う置き場の隣の .md は今までどおり検査する" grep -qF "notes/plain.md: no frontmatter" "${T}/handed.out"
+check "渡し合う置き場の .md は検査しない" bash -c "! grep -qE '渡す物|もらった物' '${T}/handed.out'"
 
 # 経緯の記録の log.md: 日付で足していく記録で頭書きを持たないので、 頭書きの検査に掛けない。 当たるのは 2 つの形だけ:
 # 隣に journal/ が在る log.md (= 段と根) と work/<folder>/log.md (= タスク)。 隣に journal/ の無い log.md は今までどおり掛ける

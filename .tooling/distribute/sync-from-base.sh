@@ -13,7 +13,7 @@ set -euo pipefail
 # 引数は -h / --help の他に取らず、 他の引数は何も写さずに断る (= 打ち間違いで取り込みを走らせない)。
 #
 # Environment:
-#   BASE_REPO_URL  : base repo の git URL (default: 下記 DEFAULT_BASE_URL)
+#   BASE_REPO_URL  : base repo の git URL (default: 器の base の clone の origin。 clone が無ければ下記の口)
 #   BASE_REPO_PATH : ローカル base path を直接指定 (= clone をスキップ、 開発時用)
 #   BASE_BRANCH    : base branch (default: develop。 base の新しい物は develop に入り、 main は release の時だけ進む)
 #   SYNC_OVERWRITE : 1 にすると、 派生だけが変えた file を名指した上で base の版で上書きして進む
@@ -63,7 +63,12 @@ case "${1:-}" in
         ;;
 esac
 
-DEFAULT_BASE_URL="${BASE_REPO_URL:-git@github.com:Synforger/Keel.git}"
+# 既定の口は、 器の base の clone (<AGENT_PLATFORM_ROOT>/tools/agent-template) の origin と同じにする
+# (= 機械ごとに使える鍵の口が違い、 その clone は 10 分ごとの更新がいつも取りに行けている。 ここに書いた口の鍵が
+#  passphrase つきだと、 再起動の後の画面の無い shell から開けずに clone が断られる)
+PLATFORM_BASE_CLONE="${AGENT_PLATFORM_ROOT:-$HOME/agent-platform}/tools/agent-template"
+PLATFORM_BASE_URL="$(git -C "$PLATFORM_BASE_CLONE" remote get-url origin 2>/dev/null || true)"
+DEFAULT_BASE_URL="${BASE_REPO_URL:-${PLATFORM_BASE_URL:-git@github.com:Synforger/Keel.git}}"
 BASE_BRANCH="${BASE_BRANCH:-develop}"
 RECORD_PREFIX="# synced from base: "
 

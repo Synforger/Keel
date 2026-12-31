@@ -245,6 +245,19 @@ check "SYNC_OVERWRITE=1 は通る" [ $? -eq 0 ]
 check "SYNC_OVERWRITE=1 も上書きする file を名指す" grep -qE "changed here +\.tooling/lib/helper\.sh" "${T}/out"
 check "SYNC_OVERWRITE=1 は base の版で上書きする" [ "$(cat "${AGENT}/.tooling/lib/helper.sh")" = "helper v2" ]
 
+# 口を渡さない時は、 器の base の clone の origin から取る (= 書いてある既定の口の鍵が開かない機械でも通る)
+setup_git
+git -C "${BASE}" branch -M develop
+git init -q "${T}/platform/tools/agent-template"
+git -C "${T}/platform/tools/agent-template" remote add origin "${BASE}"
+env -u BASE_REPO_URL -u BASE_REPO_PATH AGENT_PLATFORM_ROOT="${T}/platform" \
+    bash "${AGENT}/.tooling/distribute/sync-from-base.sh" > "${T}/out" 2>&1
+check "口を渡さない時は、 器の base の clone の origin から clone する" grep -qF "clone ${BASE} (develop)" "${T}/out"
+check "その口から取った物が降りる" grep -qxF "status v2" "${AGENT}/.tooling/startup/status.sh"
+env -u BASE_REPO_PATH BASE_REPO_URL="${T}/nowhere" AGENT_PLATFORM_ROOT="${T}/platform" \
+    bash "${AGENT}/.tooling/distribute/sync-from-base.sh" > "${T}/out" 2>&1
+check "渡した口は、 器の clone の origin より先に効く" grep -qF "clone ${T}/nowhere (develop)" "${T}/out"
+
 # 両方が変えた
 setup_git
 sync

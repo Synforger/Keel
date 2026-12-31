@@ -30,7 +30,7 @@
 #      `.github/workflows/` の各 file の `on:` を lib/pr_workflows.py で読み、 読めない file と、 folder を読めない時は
 #      作ると数える (= 待つ側に倒す。 空待ちは遅いだけだが、 来る検査を待たずに merge すると赤のまま入る)
 #      gh が repo の公開・非公開を読めない時は、 待たずに止まる (= 使っている口座がその repo を見られないので、
-#      検査も読めず、 待っても必ず時間切れになる)
+#      検査も読めず、 待っても必ず時間切れになる)。 網の切れで落ちた読みは READ_TRIES 回まで訊き直し、 それでも読めなければ gh の言った理由を添えて止まる
 #      The head is read before the wait, and only that head is merged: a head that moved during the wait was
 #      not checked, so the script stops (--match-head names the head the caller read). --subject and --body-file
 #      set the merge commit's text on both ways of merging
@@ -150,8 +150,23 @@ ask_gh() {
 }
 # gh の stderr の最後の 1 行 (= direnv が出す読み込みの行は除く)
 last_error_line() { printf '%s\n' "$1" | grep -v 'direnv: ' | sed '/^[[:space:]]*$/d' | tail -n 1; }
+# 1 回の答えで先を決める読み。 網の切れで落ちた回は READ_TRIES 回まで訊き直す (= 無い物と権限の無い物は、 訊き直しても同じなので 1 回)。
+# 読めなければ 1 で返り、 gh の言った理由は gh_err に残る
+READ_TRIES=3
+READ_PAUSE=2
+read_gh() {
+    local try said
+    for ((try = 1; try <= READ_TRIES; try++)); do
+        said="$(ask_gh "$@")" && { printf '%s\n' "${said}"; return 0; }
+        grep -q "Could not resolve to" "${gh_err}" && return 1
+        [ "${try}" -lt "${READ_TRIES}" ] && sleep "${PR_LAND_INTERVAL:-${READ_PAUSE}}"
+    done
+    return 1
+}
+# 直前の read_gh が網の切れで読めなかった時の理由 (= 無い物・権限の無い物・読めた時は空)
+read_failure() { grep -qE "Could not resolve to|Resource not accessible|HTTP 404" "${gh_err}" || last_error_line "$(cat "${gh_err}")"; }
 # `gh repo view` だけは GH_REPO を読まないので、 名指した repo を引数で渡す
-repo_view() { gh_ repo view ${repo:+"${repo}"} "$@"; }
+repo_view() { read_gh repo view ${repo:+"${repo}"} "$@"; }
 if [ -n "${PR_LAND_CLOCK:-}" ]; then read -r -a CLOCK <<< "${PR_LAND_CLOCK}"; else CLOCK=(date +%s); fi
 now_sec() { "${CLOCK[@]}"; }
 # 待ちがこれより長いと、 待った中身を 1 行足す (= 検査は 1 分に収まる物が多く、 1 分を超えた待ちが妥当かをタブが決められるように)
@@ -233,12 +248,16 @@ say_longest_checks() {
 
 # 1. 検査: PR の先頭に検査を作る workflow が在れば、 1 つ以上在って、 全部終わるまで待つ
 visibility="$(repo_view --json visibility -q .visibility)"
+[ -n "${visibility}" ] || why_unread="$(read_failure)"
 # merge の確認から起こしまでの間に gh を呼ばないよう、 起こしと記録が使う repo の名前は検査を待つ前に読んでおく
 slug="$(repo_view --json nameWithOwner -q .nameWithOwner)"
-workflows="$(gh_ api 'repos/{owner}/{repo}/actions/workflows' -q .total_count)"
-read -r pinned base head_ref <<< "$(gh_ pr view "${pr}" --json headRefOid,baseRefName,headRefName \
+workflows="$(read_gh api 'repos/{owner}/{repo}/actions/workflows' -q .total_count)"
+read -r pinned base head_ref <<< "$(read_gh pr view "${pr}" --json headRefOid,baseRefName,headRefName \
     -q '.headRefOid + " " + .baseRefName + " " + .headRefName')"
-if [ -z "${visibility}" ]; then
+[ -n "${pinned}" ] || [ -n "${why_unread:-}" ] || why_unread="$(read_failure)"
+if [ -n "${why_unread:-}" ]; then
+    stop "gh could not read #${pr} or its repository in ${READ_TRIES} tries (not merged): ${why_unread}"
+elif [ -z "${visibility}" ]; then
     stop "gh could not read the repository of #${pr} (not merged). The account it uses may not see this repository:
   run it with GH_TOKEN, or PR_LAND_GH, set to an account that can"
 elif [ -z "${pinned}" ]; then
@@ -251,10 +270,10 @@ fi
 # 不具合の直し (= 題が fix) に、 前に決めた期待の変更を混ぜない。 本文と差分は題が fix の時だけ読む
 check_expectations() {
     local title body diff unreadable="" why
-    title="$(gh_ pr view "${pr}" --json title -q .title)"
+    title="$(read_gh pr view "${pr}" --json title -q .title)"
     [ -n "${title}" ] || stop "gh could not read the title of #${pr} (not merged)"
     [[ "${title}" == fix* ]] || return 0
-    body="$(gh_ pr view "${pr}" --json body -q .body)"
+    body="$(read_gh pr view "${pr}" --json body -q .body)"
     diff="$(gh_ pr diff "${pr}")" || unreadable=1
     why="$(printf '%s\n' "${diff}" | PR_TITLE="${title}" PR_BODY="${body}" PR_DIFF_UNREADABLE="${unreadable}" \
         python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/expectation_change.py")" && return 0
@@ -408,7 +427,7 @@ done
 # 2. merge して、 merge されたのを読んで確かめる
 read_state() {
     local landed
-    landed="$(gh_ pr view "${pr}" --json state,baseRefName,mergeCommit,headRefName,headRefOid -q '.state + " " + .baseRefName + " " + (.mergeCommit.oid // "-") + " " + .headRefOid + " " + .headRefName')"
+    landed="$(read_gh pr view "${pr}" --json state,baseRefName,mergeCommit,headRefName,headRefOid -q '.state + " " + .baseRefName + " " + (.mergeCommit.oid // "-") + " " + .headRefOid + " " + .headRefName')"
     read -r state base commit head_at head <<< "${landed}"
     [ "${commit:-}" = "-" ] && commit=""
 }

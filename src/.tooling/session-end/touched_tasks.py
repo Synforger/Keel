@@ -23,13 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from shell_segments import segments, without_text  # noqa: E402
 
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
-# 行の番号を第 1 引数に取り、 行を書き換える命令
+# 行の番号を第 1 引数に取り、 行を書き換える命令 (= `unlink` が取るのは行でなく線の番号なので、 入れない)
 WRITE_VERBS = frozenset({"set", "start", "done", "wait", "todo", "someday", "cancel", "withdraw", "decide", "answer", "actual",
-                         "label", "unlabel", "log", "link", "unlink"})
+                         "label", "unlabel", "log", "link"})
 # 経緯の 1 件を求めない命令。 読む命令と、 置き場を作るだけの `work` (= 作っても経緯は `log` が足す)
 READ_VERBS = frozenset({"show", "record", "totals", "work"})
 # 番号を 2 つ取る命令 (= 結ぶ 2 つの行)
-TWO_ROW_VERBS = frozenset({"link", "unlink"})
+TWO_ROW_VERBS = frozenset({"link"})
 LOG_VERB = "log"
 # Deck が経緯を 1 件足した時の返りの行。 足した行は、 頭の「<した事>: 」のすぐ後の番号だけで、 題や続きの中の番号は数えない
 LOGGED_ANSWER = re.compile(r"^(?:経緯に 1 件足しました: [A-Za-z][\w-]*#(?P<log>\d+)\b"

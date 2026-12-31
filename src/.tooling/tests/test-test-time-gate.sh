@@ -514,6 +514,27 @@ out="$(hook PreToolUse sA f17 "task test:changed" ${NOON})"
 check "選んで流す task は、 理由の無い all なら断る" denied <<< "${out}"
 out="$(hook PreToolUse sA f18 "task test:select test:changed" ${NOON})"
 check "選ぶだけの task と一緒に打った流す task は断る" denied <<< "${out}"
+# 選んだ結果を言うだけの旗 (= task の `--` の後ろの --dry-run) は流さない。 流す task と一緒なら断る
+reset
+out="$(hook PreToolUse sA d1 "timeout 200 task test:changed -- --dry-run 2>&1 | tail -25" ${NOON})"
+check "選んだ結果を言うだけの test:changed は all でも通す" silent <<< "${out}"
+check "選んだ結果を言うだけの test:changed は始まりを記録しない" [ "$(running_count)" = 0 ]
+for command in "task test:changed --dry-run" "task test:changed test:backend -- --dry-run" "task test:backend -- --dry-run" \
+    "task test:changed -- --dry-run && task test:changed"; do
+    reset
+    out="$(hook PreToolUse sA d2 "${command}" ${NOON})"
+    check "流す task が在れば今まで通り断る: ${command}" denied <<< "${out}"
+done
+# lint の段は all でも通り、 folder だけの試験と並ぶ命令は、 断る文が試験の段だけを名指す
+for command in "TEST_SELECT=all task lint 2>&1 | tail -30" "uv run python -m flake8 --select=E9,F scripts/ci/run_tests.py tests/test_a.py"; do
+    reset
+    out="$(hook PreToolUse sA d3 "${command}" ${NOON})"
+    check "lint の命令は all でも通す: ${command}" silent <<< "${out}"
+    out="$(hook PreToolUse sA d4 "${command}; heavy-run --label t -- timeout 420 uv run python -m pytest -q tests/tooling" ${NOON})"
+    check "lint と並んだ folder だけの試験は断る: ${command}" denied <<< "${out}"
+    check "断る文は止めた元の段だけを名指す: ${command}" mentions '止めた元の段: `uv run python -m pytest -q tests/tooling` (' <<< "${out}"
+    check "断る文は folder が名指しに数えない事を書く" mentions 'folder だけを渡した呼びは名指しに数えない' <<< "${out}"
+done
 # 名前を集めるだけの pytest (= --collect-only・--co) は流さないので、 全体の流しに数えない
 for command in "pytest --collect-only" "pytest --co" "pytest -q --co -p no:cacheprovider" "pytest tests --collect-only -q | wc -l" \
     "python3 -m pytest --co -q" "uv run pytest --collect-only" "python3 .tooling/runners/heavy_run.py --label t -- pytest --co"; do

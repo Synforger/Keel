@@ -134,7 +134,8 @@
 @ tool_actions( | \bRED\b|UNKNOWN
   - tool_actions RED develop / RED PR #N / RED schedule (<workflow>) -> the Actions of that tool repo failed on its
     develop (= the commit that was merged last: its own runs, or the checks of the PR that made it), on an open PR, or
-    in the newest finished run of a workflow that a clock starts (such as the nightly screen tests): say it in the briefing
+    in the newest finished run of a nightly workflow (such as the screen tests; started by a clock, or by a dispatch on
+    main where GitHub does not run the clock): say it in the briefing
     and hand it to the tab that owns the tool (UNKNOWN -> say the Actions state was not checked, with the reason)
 
 @ merge_runs( | RED|UNKNOWN

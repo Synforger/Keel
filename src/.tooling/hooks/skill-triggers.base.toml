@@ -146,3 +146,16 @@ name = "browser-use"
 [[skill.when]]
 tools = ["Read"]
 path = '\.(png|jpe?g|gif|webp)$'
+
+[[skill]]
+name = "hand-over"
+# 操作者へ渡す物・操作者から受けた物の置き場に書く時と、 操作者の Downloads・Desktop の物に触る時 (= 文の中の語でなく path の形に当てる)
+[[skill.when]]
+tools = ["Write", "Edit", "MultiEdit"]
+path = '/(渡す物|もらった物)/'
+[[skill.when]]
+tools = ["Read"]
+path = '/(Downloads|Desktop)/'
+[[skill.when]]
+tools = ["Bash"]
+command = '(渡す物|もらった物)/|/(Downloads|Desktop)\b'

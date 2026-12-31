@@ -13,6 +13,7 @@ file を書く道具 (`skill_path_miss`) は、 payload の書く先の path だ
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -30,8 +31,8 @@ except ImportError:  # pragma: no cover
 GAP = "\0"
 #: 並びの組み合わせがこの数を超える所は、 その部分の語を使わない (= 広く当てる向き)
 ALTERNATIVES_LIMIT = 64
-#: JSON の payload にそのまま現れ、 shell の一重引用符に入れられる文字
-SAFE_CHARACTERS = frozenset(map(chr, range(0x20, 0x7F))) - {'"', "\\", "'"}
+#: ASCII のうち、 JSON の payload にそのまま現れ、 shell の一重引用符に入れられる文字
+SAFE_ASCII = frozenset(map(chr, range(0x20, 0x7F))) - {'"', "\\", "'"}
 #: 命令の前に在る payload の欄 (= 作業の folder や会話の記録の path) の語で当たらないように、 道具の入力より後ろだけを見る
 INPUT_KEY = '"tool_input"'
 CODE_PLACE_WORDS = ("mkdir",)
@@ -90,7 +91,7 @@ def bash_patterns(table: list[dict]) -> list[tuple[str, ...]]:
                 found = [CODE_PLACE_WORDS] if when.get("code_place") else []
             if not found:
                 raise UnfilterableRow(f"{row.get('name')}: {when}")
-            patterns += found
+            patterns += [form for words in found for form in (words, tuple(map(_json_escaped, words)))]
     return list(dict.fromkeys(patterns))
 
 
@@ -156,13 +157,23 @@ def _quoted(word: str) -> str:
     return f"'{word}'"
 
 
+def _json_escaped(word: str) -> str:
+    """ASCII の外の字を `\\uXXXX` で書いた形 (= JSON はどちらの形でも書けるので、 命令の語は両方を見る)。"""
+    return json.dumps(word)[1:-1]
+
+
+def _is_safe(character: str) -> bool:
+    """語に使ってよい字か (= payload に決まった形で現れ、 shell の一重引用符に入れられる)。"""
+    return character in SAFE_ASCII or (not character.isascii() and character.isprintable())
+
+
 def _alternatives(nodes: object) -> list[str]:
     """構文の並び 1 つが当たる文の、 固定の文字と切れ目の列。 選択肢ごとに 1 つ。"""
     found = [""]
     for operation, argument in nodes:
         name = str(operation)
         if name == "LITERAL":
-            part = [chr(argument) if chr(argument) in SAFE_CHARACTERS else GAP]
+            part = [chr(argument) if _is_safe(chr(argument)) else GAP]
         elif name == "SUBPATTERN":
             part = [GAP] if argument[1] & re.IGNORECASE else _alternatives(argument[3])
         elif name == "ATOMIC_GROUP":

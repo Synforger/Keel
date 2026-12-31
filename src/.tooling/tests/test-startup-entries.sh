@@ -212,7 +212,11 @@ slow_exit=$?
 slow_seconds=$((SECONDS - slow_started))
 check "a step that does not finish in time does not fail the entry" [ "${slow_exit}" -eq 0 ]
 check "the entry returns at its deadline, not when the slow step ends" [ "${slow_seconds}" -lt 30 ]
-check "the first line names the steps that did not finish" bash -c 'head -1 "$1" | grep -qx "resident_checks: partial (not finished: local)"' _ "${T}/out"
+# 混んだ機械では作り物の手も締め切りを越えるので、 頭の行の名前は「終わらなかった」 と書いた手の全部と突き合わせる
+named="$(sed -n '1s/^resident_checks: partial (not finished: \(.*\))$/\1/p' "${T}/out" | tr ' ' '\n' | sort)"
+unfinished="$(sed -n 's/^\([a-z_]*\): not finished in .*/\1/p' "${T}/out" | sort)"
+check "the first line names every step that did not finish, and no other" [ "${named}" = "${unfinished}" ]
+check "the slow step is among the steps named" grep -qx local <<< "${named}"
 check "the unfinished step says how long it was given and the load" has 'local: not finished in 2 s (load '
 check "the steps that finished keep their lines" all_of '^weekly_audit: ' '^git_guard: ' '^platform_check: ' '^tool_actions(' '^plan_budget('
 check "the unfinished step's own lines are dropped" lacks 'local_watch: '

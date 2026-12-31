@@ -26,7 +26,7 @@
   `release` (版を切る前) と `operator` (操作者の頼み) は申告のまま通して記録に残す。 断る文は、 触った所の試験を選ぶ口で流す次の手を書く。
   ただし命令の試験の段が全部、 試験を名指している時 (= bats の `-f`・pytest の `-k` などの名前の絞り、 または試験の file か
   `path::名前` を 1 つ以上渡した呼び) は全体の流しとして断らず、 部分の流しとして数える。 名指しの無い段 (`bats tests/`・`task ci`・
-  `pytest` だけ) は今まで通り断る。 判定は `names_one_test` の 1 か所 (= この file。 入口の file に判定を置くのは、 断る条件をこの門の中で完結させるため)。
+  `pytest` だけ) は今まで通り断る。 断る文は、 名指しの無い段を名指す。 判定は `unnamed_runs` の 1 か所 (= この file。 入口の file に判定を置くのは、 断る条件をこの門の中で完結させるため)。
   受付の命令 (`heavy-run … -- <命令>`) で包んだ命令は、 包みの中を読む (`lib/test_time.py`)。 全体の流しを断る判定の本体も同じ file。
   負荷の線 (前段) が止めるのは包んでいない重い流しだけで、 包んだ流しは受付の命令の待ち (空きのメモリと 30 秒ごとの 1 行) に任せる。 この門は包んだ流しにも効く
   入口の宣言が無い repo は流しの範囲が分からないので、 今まで通り何も言わない。 負荷の線 (前段) とは別の物で、 空いていても断る
@@ -151,10 +151,10 @@ GLOB_CHARACTERS = "*?["
 TEST_NAME_SEPARATOR = "::"
 
 
-def names_one_test(runs: list[tuple[Path, str]]) -> bool:
-    """命令の試験の段が全部、 試験を名指して流しているか (= 名指す = 名前の絞りの旗か、 試験の file か `path::名前` を 1 つ以上渡す)。
-    名指しの無い段 (`bats tests/`・`task ci`・`pytest` だけ) と、 読めない段が 1 つでも在れば偽 (= 今まで通り全体の流しとして扱う)。"""
-    return bool(runs) and all(_names_a_test(command) for _, command in runs)
+def unnamed_runs(runs: list[tuple[Path, str]]) -> tuple[str, ...]:
+    """命令の試験の段のうち、 試験を名指していない段の命令 (= 名指す = 名前の絞りの旗か、 試験の file か `path::名前` を 1 つ以上渡す)。
+    名指しの無い段 (`bats tests/`・`task ci`・`pytest` だけ) と読めない段が入る。 1 つでも在れば全体の流しとして扱い、 空なら部分の流し。"""
+    return tuple(command for _, command in runs if not _names_a_test(command))
 
 
 def _names_a_test(command: str) -> bool:
@@ -333,10 +333,11 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
         return None
     selection = merged_selection(parse_selections(probe_output(root)))
     kind = selection.kind if selection else None
-    if kind == KIND_ALL and names_one_test(runs):
+    unnamed = unnamed_runs(runs)
+    if kind == KIND_ALL and not unnamed:
         kind = KIND_PART
     reason = full_run_reason(command)
-    if kind == KIND_ALL and (refusal := full_run_refusal(reason, Path(root).name, now)):
+    if kind == KIND_ALL and (refusal := full_run_refusal(reason, Path(root).name, now, unnamed)):
         return refusal
     elsewhere = [
         record for record in still_running(store.running_elsewhere(root, session, now, COLLISION_WINDOW_SECONDS), store)

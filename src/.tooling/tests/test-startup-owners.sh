@@ -412,22 +412,25 @@ cat > "${FAKEGH}" <<'SH'
 d="${FAKE_GH_DIR}"
 [ -f "${d}/fail" ] && { echo "HTTP 401: bad credentials" >&2; exit 1; }
 [ -f "${d}/slow" ] && sleep 5
-# barrier: 前の結果に頼らない 4 本 (branch の commit・merge した PR・開いている PR・時刻で起こした run) が同時に走っている時だけ答える
-if [ -f "${d}/barrier" ] && [[ "$1 $2" == "api repos/"* || "$1 $2" == "pr list" || " $* " == *" schedule "* ]]; then
+# barrier: 前の結果に頼らない 5 本 (branch の commit・merge した PR・開いている PR・時刻で起こした run・main で手で起こした run) が同時に走っている時だけ答える
+if [ -f "${d}/barrier" ] && [[ "$1 $2" == "api repos/"* || "$1 $2" == "pr list" || " $* " == *" --event "* ]]; then
     : > "${d}/arrived.$$"
     for _ in $(seq 50); do
-        [ "$(find "${d}" -name 'arrived.*' | wc -l)" -ge 4 ] && break
+        [ "$(find "${d}" -name 'arrived.*' | wc -l)" -ge 5 ] && break
         sleep 0.1
     done
-    [ "$(find "${d}" -name 'arrived.*' | wc -l)" -ge 4 ] || { echo "calls were not concurrent" >&2; exit 1; }
+    [ "$(find "${d}" -name 'arrived.*' | wc -l)" -ge 5 ] || { echo "calls were not concurrent" >&2; exit 1; }
 fi
 case "$1 $2" in
     "api repos/"*) cat "${d}/api.json" ;;
     "run list")
         # 時刻で起こした run は、 終わった回だけを引く呼びにだけ答える (= 絞らないと、 走っている回が前の晩の赤を隠す)
-        if [[ " $* " != *" --event schedule "* ]]; then cat "${d}/runs.json"
-        elif [[ " $* " == *" --status completed "* ]]; then cat "${d}/schedule.json"
-        else echo "the schedule runs were asked without --status completed" >&2; exit 1; fi ;;
+        # main で手で起こした run は、 branch も絞った呼びにだけ答える (= 作業の branch で試した回の赤は、 毎晩の回の赤ではない)
+        if [[ " $* " != *" --event schedule "* && " $* " != *" --event workflow_dispatch "* ]]; then cat "${d}/runs.json"
+        elif [[ " $* " != *" --status completed "* ]]; then echo "the night runs were asked without --status completed" >&2; exit 1
+        elif [[ " $* " == *" --event schedule "* ]]; then cat "${d}/schedule.json"
+        elif [[ " $* " == *" --event workflow_dispatch "* && " $* " == *" --branch main "* ]]; then cat "${d}/dispatch.json"
+        else echo "unexpected run list: $*" >&2; exit 1; fi ;;
     "pr list") if [[ " $* " == *" merged "* ]]; then cat "${d}/merged.json"; else cat "${d}/open.json"; fi ;;
 esac
 SH
@@ -436,10 +439,10 @@ git -C "${T}/clones/tool-a" init -q
 git -C "${T}/clones/tool-a" remote add origin git@github-x:Org/tool-a.git
 printf '# a comment\ntool-a  %s/clones/tool-a  develop\n' "${T}" > "${T}/declared.txt"
 SHA=0123456789abcdef0123456789abcdef01234567
-gh_case() { # <runs> <merged> <open> [<schedule>] : 4 つの JSON を置く
+gh_case() { # <runs> <merged> <open> [<schedule>] [<dispatch>] : 5 つの JSON を置く
     printf '{"sha":"%s"}' "${SHA}" > "${T}/gh/api.json"
     printf '%s' "$1" > "${T}/gh/runs.json"; printf '%s' "$2" > "${T}/gh/merged.json"; printf '%s' "$3" > "${T}/gh/open.json"
-    printf '%s' "${4:-[]}" > "${T}/gh/schedule.json"
+    printf '%s' "${4:-[]}" > "${T}/gh/schedule.json"; printf '%s' "${5:-[]}" > "${T}/gh/dispatch.json"
     rm -f "${T}/gh/fail" "${T}/gh/slow" "${T}/gh/barrier" "${T}"/gh/arrived.*
 }
 # 前の回の行 (= 器の state の tool_actions.json) を消す / 古さを分で動かす
@@ -481,6 +484,16 @@ gh_case '[]' "${MERGED_GREEN}" '[]' "${NIGHT_GREEN}"
 expect_actions 'a green newest night clears the red night before it' '^tool_actions\(tool-a\): ok \(develop 0123456'
 gh_case '[]' "${MERGED_RED}" '[{"number":7,"statusCheckRollup":[{"conclusion":"FAILURE"}]}]' "${NIGHT_RED}"
 expect_actions 'the red night is listed with the other reds' '^tool_actions\(tool-a\): RED develop \(0123456: merged PR #5\), RED schedule \(E2E\), RED PR #7$'
+# main で手で起こした回 (= 時刻の予定が流れない repo が、 毎晩の試験を起こす道): 時刻で起こした回と混ぜて、 起きた時刻の新しい方が決める
+ran_at() { printf '[{"workflowName":"E2E","conclusion":"%s","createdAt":"2026-12-%sT19:17:00Z"}]' "$1" "$2"; }
+gh_case '[]' "${MERGED_GREEN}" '[]' '[]' "$(ran_at failure 30)"
+expect_actions 'a red night started by a dispatch on main is RED schedule' '^tool_actions\(tool-a\): RED schedule \(E2E\)$'
+gh_case '[]' "${MERGED_GREEN}" '[]' "$(ran_at success 29)" "$(ran_at failure 30)"
+expect_actions 'a newer red dispatch is not hidden by an older green schedule' '^tool_actions\(tool-a\): RED schedule \(E2E\)$'
+gh_case '[]' "${MERGED_GREEN}" '[]' "$(ran_at failure 29)" "$(ran_at success 30)"
+expect_actions 'a newer green dispatch clears an older red schedule' '^tool_actions\(tool-a\): ok \(develop 0123456'
+gh_case '[]' "${MERGED_GREEN}" '[]' "$(ran_at success 30)" "$(ran_at failure 29)"
+expect_actions 'a newer green schedule clears an older red dispatch' '^tool_actions\(tool-a\): ok \(develop 0123456'
 gh_case '[]' "${MERGED_GREEN}" '[]'
 forget_last
 touch "${T}/gh/fail"
@@ -488,10 +501,10 @@ expect_actions 'a gh that fails is UNKNOWN with the reason' '^tool_actions\(tool
 rm -f "${T}/gh/fail"; touch "${T}/gh/slow"
 expect_actions 'a gh that outlasts the limit is UNKNOWN with the load of the machine' '^tool_actions\(tool-a\): UNKNOWN \(not finished in 1s, load [0-9]+\.[0-9]\)$' 1
 rm -f "${T}/gh/slow"
-# 4 本の gh (= branch の commit・merge した PR・開いている PR・時刻で起こした run) は並べて打つ (= barrier は 4 本が同時に走る時だけ答える)
+# 5 本の gh (= branch の commit・merge した PR・開いている PR・時刻で起こした run・main で手で起こした run) は並べて打つ (= barrier は 5 本が同時に走る時だけ答える)
 forget_last
 touch "${T}/gh/barrier"
-expect_actions 'the four independent gh calls run at the same time' '^tool_actions\(tool-a\): ok \(develop 0123456'
+expect_actions 'the five independent gh calls run at the same time' '^tool_actions\(tool-a\): ok \(develop 0123456'
 rm -f "${T}/gh/barrier" "${T}"/gh/arrived.*
 # 前の回の行: 締め切りに間に合わなかった回だけ、 古さを付けて出す
 forget_last

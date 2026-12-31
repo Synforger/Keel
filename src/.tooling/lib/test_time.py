@@ -104,6 +104,8 @@ FOLDER_FLAGS = ("-C", "-d", "--dir", "--directory", "--prefix")
 GIT_OPTIONS_WITH_VALUE = ("-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
 #: 試験を選んで名前を言うだけで、 流さない task (= `task test:<名前>` の形でも試験の流しに数えない)
 LISTING_TASKS = ("test:select",)
+#: 付けると選んだ結果を言うだけになる旗を持つ task → その旗 (= task の `--` の後ろに打つ。 `task test:changed -- --dry-run`)
+DRY_RUN_TASKS = {"test:changed": "--dry-run"}
 #: `<runner> <単語>` の形で試験になる runner の頭の字句 (= 値の旗を飛ばした後の並び)
 TEST_HEADS = (
     ("pytest",),
@@ -369,7 +371,8 @@ def command_words(words: list[str], *, unwrap_intake: bool = True) -> list[str]:
 
 def _positional(words: list[str]) -> list[str]:
     """値を取る旗と、 runner の後ろの `-` で始まる旗を飛ばした字句の並び (= 先頭は command の名前だけにする)。
-    `task test:<名前>` は `task test` として数え、 選ぶだけの task (`LISTING_TASKS`) は並びから落とす (= 一緒に打った流す task は残る)。"""
+    `task test:<名前>` は `task test` として数え、 選ぶだけの task (`LISTING_TASKS` と、 旗の付いた `DRY_RUN_TASKS`) は並びから落とす (= 一緒に打った流す task は残る)。"""
+    passed = words[words.index("--") + 1:] if "--" in words else []
     positional: list[str] = []
     rest = list(words)
     while rest:
@@ -384,7 +387,7 @@ def _positional(words: list[str]) -> list[str]:
     if positional:
         positional[0] = os.path.basename(positional[0])
     if positional and positional[0] == "task":
-        positional = [word for word in positional if word not in LISTING_TASKS]
+        positional = [word for word in positional if word not in LISTING_TASKS and DRY_RUN_TASKS.get(word) not in passed]
     if len(positional) > 1 and positional[0] == "task" and positional[1].startswith("test:"):
         positional[1] = "test"
     return positional
@@ -794,17 +797,19 @@ def is_night(now: float) -> bool:
     return hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR
 
 
-def full_run_refusal(reason: str | None, repo_name: str, now: float) -> str | None:
-    """全体の流し (`kind=all`) を断る文 (= 通す時は None)。 理由が無い・夜でない `night` は断る。"""
+def full_run_refusal(reason: str | None, repo_name: str, now: float, stopped: tuple[str, ...] = ()) -> str | None:
+    """全体の流し (`kind=all`) を断る文 (= 通す時は None)。 理由が無い・夜でない `night` は断る。
+    `stopped` は断る元になった段の命令で、 文に名指す (= 1 つの命令に lint などの段も並ぶ時、 どの段のせいかを打った本人が読めるように)。"""
     if reason in (REASON_RELEASE, REASON_OPERATOR) or (reason == REASON_NIGHT and is_night(now)):
         return None
     why = (
         f"`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}` は夜 ({NIGHT_START_HOUR} 時から {NIGHT_END_HOUR} 時) の時計の外では通らない。"
         if reason == REASON_NIGHT else "理由が付いていない。"
     )
+    steps = f"止めた元の段: {'・'.join(f'`{step}`' for step in stopped)} (= 命令のほかの段は元ではない)。\n" if stopped else ""
     return (
-        f"{repo_name} の全体の試験 (= 入口の 1 行が kind=all) は毎回は流さない。 {why}\n"
-        "触った所の試験は選ぶ口 (= 差分から範囲を選ぶ入口) で流す。 試験の file・`path::名前`・名前の絞り (`bats -f`・`pytest -k`) で名指した呼びは通る。 全体を流すのは次の 3 つの時だけ: "
+        f"{repo_name} の全体の試験 (= 入口の 1 行が kind=all) は毎回は流さない。 {why}\n{steps}"
+        "触った所の試験は選ぶ口 (= 差分から範囲を選ぶ入口) で流す。 試験の file・`path::名前`・名前の絞り (`bats -f`・`pytest -k`) で名指した呼びは通る (folder だけを渡した呼びは名指しに数えない)。 全体を流すのは次の 3 つの時だけ: "
         f"夜の空いた時 (`{FULL_RUN_REASON_VARIABLE}={REASON_NIGHT}`)・版を切る前 (`{FULL_RUN_REASON_VARIABLE}={REASON_RELEASE}`)・"
         f"操作者の頼み (`{FULL_RUN_REASON_VARIABLE}={REASON_OPERATOR}`) で、 命令の頭に付けて受付の命令を通す。"
     )

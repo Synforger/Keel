@@ -130,6 +130,12 @@
     effect here yet): run it from this session and say it in the briefing (= a merged guard fix is the agent's to deploy):
     bash {root}/.tooling/distribute/guard-update.sh   (UNKNOWN -> say the deploy state was not checked)
 
+@ guard_trials: | RECORDS ONLY|UNKNOWN
+  - guard_trials RECORDS ONLY -> a guard check put in "for the record only" has stopped nothing on this machine for more
+    than 3 days: read what its record would have stopped (scripts/trials.sh of the guard clone), then end the trial (a
+    `<check> stop` line in the guard's trials.txt, or the check out of ON_TRIAL) or say in its Deck row why it still
+    only records (UNKNOWN -> the record or the script could not be read: find out why in this session)
+
 @ tool_actions( | \bRED\b|UNKNOWN
   - tool_actions RED develop / RED PR #N / RED schedule (<workflow>) -> the Actions of that tool repo failed on its
     develop (= the commit that was merged last: its own runs, or the checks of the PR that made it), on an open PR, or

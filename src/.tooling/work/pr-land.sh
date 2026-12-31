@@ -60,7 +60,8 @@
 #      命令が落ちた) は `pr-land: peer update not kicked: <理由>` の 1 行を言い、 merge と後の手は止めない。 この機械の plist が無くても
 #      相手へは起こす。 pr-land を通らない merge は、 相手の 10 分ごとの見回りが受ける
 #      (c) 元の branch が remote に残っていれば消す (= `gh pr merge --delete-branch` は、 その branch が別の
-#      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)
+#      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)。 origin に訊けない時と消せない時は
+#      `pr-land: could not ...` の 1 行を言って先へ進む
 #      (d) merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
 #      書く (= merge_full_run.py after-merge。 書くだけで、 全部の試験は起こさない。 書けない時も merge は止めずに stderr に 1 行)。
 #      全部の試験は、 区切り・版を出す前・洗い出しが要る時・長く回していない時に、 タブが `merge_full_run.py run` を手で打つ
@@ -85,6 +86,7 @@
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
 #   差し替えた時は plist の有無を見ない) / PR_LAND_PEER_KICK (= もう 1 台を起こす代わりに呼ぶコマンド。 既定は `tabs peer-update`。
 #   末尾に相手の名前を 1 つ付けて呼ぶ。 試験が本物の相手を叩かない) / AGENT_PLATFORM_ROOT (= 器の根。 既定は ~/agent-platform。 印もここへ置く)
+#   PR_LAND_GIT_TIMEOUT (= origin と話す git の 1 回を待つ上限の秒、 既定 60。 網が切れると git は自分では諦めないので、 `timeout` で切る)
 #   PR_LAND_CLOCK (= 待った秒を測る時計の代わりに呼ぶコマンド。 今の時刻を秒の 1 つの数で出す。 既定は `date +%s`。 試験が待たずに長い待ちを作る)
 # =============================================================================
 set -uo pipefail
@@ -170,6 +172,22 @@ else
     PEER_KICK=(tabs peer-update)
 fi
 stop() { echo "pr-land: stopped — $1" >&2; exit 1; }
+# origin と話す git は全部これで呼ぶ (= 答えない相手を GIT_TIMEOUT 秒で諦める。 TERM で止まらなければ 5 秒後に KILL)
+GIT_TIMEOUT="${PR_LAND_GIT_TIMEOUT:-60}"
+if command -v timeout >/dev/null 2>&1; then
+    GIT_NET=(timeout -k 5 "${GIT_TIMEOUT}" git)
+else
+    GIT_NET=(git)
+    echo "pr-land: the command timeout is not installed, so git waits for origin without a limit (brew install coreutils)" >&2
+fi
+git_net() { "${GIT_NET[@]}" "$@"; }
+# git_net の終了コードを理由の言葉にする (= 124 と 137 は timeout が切った時)
+git_net_why() {
+    case "$1" in
+        124|137) echo "no answer in ${GIT_TIMEOUT}s" ;;
+        *) echo "exit $1" ;;
+    esac
+}
 
 # PR の先頭に検査を作る workflow の本数 (= 読めない時は空。 空は待つ側に数える)
 listening_workflows() {
@@ -575,17 +593,23 @@ kick_again_when_kicked() {
 
 # 残っている元の branch は、 PR の先頭と同じ commit を指している時だけ消す (= 後から積まれた物は残す)
 remove_merged_branch() {
-    local left
+    local left code
     [ "${keep}" -eq 0 ] && [ -n "${head:-}" ] || return 0
     if [ -n "${repo}" ]; then   # 今いる folder の clone は別の repo なので、 API で読んで消す
         left="$(gh_ api "repos/{owner}/{repo}/git/ref/heads/${head}" -q .object.sha)"
         removed() { gh_ api -X DELETE "repos/{owner}/{repo}/git/refs/heads/${head}"; }
     else
-        left="$(git ls-remote --heads origin "${head}" 2>/dev/null | cut -f1)"
-        removed() { git push -q origin --delete "${head}" 2>/dev/null; }
+        left="$(git_net ls-remote --heads origin "refs/heads/${head}" 2>/dev/null)"; code=$?
+        if [ "${code}" -ne 0 ]; then
+            echo "pr-land: could not ask origin for the merged branch ${head} ($(git_net_why "${code}")); it may still be there"; return 0
+        fi
+        left="${left%%[[:space:]]*}"
+        removed() { git_net push -q origin --delete "${head}" 2>/dev/null; }
     fi
     if [ -n "${left}" ] && [ "${left}" = "${head_at}" ]; then
-        removed && echo "pr-land: removed the merged branch ${head} from origin"
+        removed; code=$?
+        if [ "${code}" -eq 0 ]; then echo "pr-land: removed the merged branch ${head} from origin"
+        else echo "pr-land: could not remove the merged branch ${head} from origin ($(git_net_why "${code}"))"; fi
     elif [ -n "${left}" ]; then
         echo "pr-land: ${head} is still on origin and has moved since the PR (left alone)"
     fi
@@ -609,10 +633,10 @@ kick_again_when_kicked
 # 3. tag は、 merge された commit にだけ打つ
 if [ -n "${tag}" ]; then
     [ -n "${commit:-}" ] || stop "#${pr} is merged but names no merge commit; ${tag} was not placed"
-    git fetch -q origin "${base}" || stop "could not fetch ${base}; ${tag} was not placed"
+    git_net fetch -q origin "${base}" || stop "could not fetch ${base} ($(git_net_why "$?")); ${tag} was not placed"
     git cat-file -e "${commit}^{commit}" 2>/dev/null || stop "the merge commit ${commit:0:7} is not here after the fetch; ${tag} was not placed"
     git tag "${tag}" "${commit}" || stop "could not place ${tag}"
-    git push -q origin "${tag}" || stop "${tag} is placed here but was not pushed"
+    git_net push -q origin "${tag}" || stop "${tag} is placed here but was not pushed ($(git_net_why "$?"))"
     echo "pr-land: ${tag} placed on ${commit:0:7} and pushed"
 fi
 }

@@ -433,6 +433,35 @@ scene unmerged no "${PASS}"
 land 7 >/dev/null
 check "merge されなかった PR の branch は消さない" "$([ -n "$(git ls-remote --heads origin topic)" ]; echo $?)"
 
+# --- origin が答えない git の通信: 決めた秒で諦めて 1 行言う (= merge の後の片付けは 0 で終わり、 tag の手は止まる) ---
+# 作り物の git は、 名指された副命令 (= HANG_GIT) だけ答えずに待ち、 ほかは本物へ渡す。 待つ長さは、 上限が効かない時に試験が必ず終わる秒
+mkdir -p "${WORK}/slow-git"
+cat > "${WORK}/slow-git/git" <<'GIT'
+#!/bin/bash
+[[ " $* " == *" ${HANG_GIT} "* ]] && { sleep 8; exit 1; }
+exec "${REAL_GIT}" "$@"
+GIT
+chmod +x "${WORK}/slow-git/git"
+REAL_GIT="$(command -v git)"; export REAL_GIT
+hanging() { local what="$1"; shift; HANG_GIT="${what}" PR_LAND_GIT_TIMEOUT=1 PATH="${WORK}/slow-git:${PATH}" land "$@"; }
+scene hang-ls-remote yes "${PASS}"
+out="$(hanging ls-remote 7)"; code=$?
+check "branch の問いに origin が答えなければ、 諦めて 1 行言い、 0 で終わる (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"could not ask origin for the merged branch topic (no answer in 1s); it may still be there"* ]] \
+        && grep -q mergedAt "${FAKE_GH}/calls"; echo $?)"
+scene hang-delete yes "${PASS}"
+out="$(hanging --delete 7)"; code=$?
+check "branch を消す頼みに origin が答えなければ、 諦めて 1 行言い、 0 で終わる (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [[ "${out}" == *"could not remove the merged branch topic from origin (no answer in 1s)"* ]] && [[ "${out}" != *"removed the merged branch"* ]]; echo $?)"
+scene hang-fetch yes "${PASS}"
+out="$(hanging fetch 7 --tag v5.0.0)"; code=$?
+check "tag の前の取り込みに origin が答えなければ、 tag を打たずに止まる (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [[ "${out}" == *"could not fetch main (no answer in 1s); v5.0.0 was not placed"* ]] && [ -z "$(git tag -l v5.0.0)" ]; echo $?)"
+scene hang-tag-push yes "${PASS}"
+out="$(hanging "push -q origin v5.0.1" 7 --keep-branch --tag v5.0.1)"; code=$?
+check "tag の push に origin が答えなければ、 手元にだけ在ると言って止まる (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [[ "${out}" == *"v5.0.1 is placed here but was not pushed (no answer in 1s)"* ]]; echo $?)"
+
 # --- the head that is merged is the head whose checks were awaited ---
 scene head-moves yes "${PENDING}" "${PASS}"
 echo "${MERGE}" > "${FAKE_GH}/moves"

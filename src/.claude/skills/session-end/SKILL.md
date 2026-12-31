@@ -32,8 +32,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
    - Deck の行の id: 続きのある頼み (その行の `log.md` の 1 件に、発話の番号と中身を書く)
    - `意見 <帳面>#<番号>`: **操作者の苦言と指摘 (怒った・言い直した・「何度も」・やり方への不満) の行き先**。意見箱のテーマの直下に `tabs deck add task <題> --parent <箱のテーマ> --assignee <直す物を持つ段> --label 苦言 --due <次の振り分けの日> --no-depends` で行を作り (題は何が起きたかの 1 文、本文に発話の原文を「」で時刻と一緒に写す)、その行を書く。担当 (`--assignee`) は直す物を持つ段にする (共通の決まりと全タブの skill は AP。道具の plugin の skill は、その道具の段)。公開の文は持ち主が書くので、操作者の言葉・日付・場面は行の中に留まる。次の振り分けの日は、週 1 回なので次の月曜の日付。箱のテーマの番号 (`<帳面>#<番号>`) は `.tooling/session-end/opinion-box.txt` の 1 行から引く (無ければ `opinion-box.example.txt` の形で作る)。ラベルは苦言・手の直し・詰まり・矛盾・誤検出・行き来の 6 つ
    - `直した <file:行 か commit>`: 苦言と指摘のもう 1 つの行き先で、自分の持ち物 (自分の段の code・`rules/always.md`) をその場で直した時。共通の決まりは意見の行にする
-   - `苦言でない: <理由>`: 苦言の語が当たっただけの、問いや相談の発話の行き先。理由を必ず書く (空なら赤のまま)。怒り・言い直し・やり方への不満を含む発話には使わない
-   - **苦言と指摘は、意見の行か直した所まで運んで閉じる**。`済んだ` (謝った・答えた) で閉じるのは、苦言と指摘でない発話だけ。締めの中で決まり (rules・profile・skill) を書かず、意見の行か直した所で渡す。苦言の語を含む行が 3 つのどれも持たない時は、締めの機械の段 (`complaint-destinations`) が赤にする
+   - **苦言と指摘は、意見の行か直した所まで運んで閉じる**。週 1 回の拾いを持つエージェントでは、締めのために行を作らなくてよい: 行の無い苦言は、読み手が会話の記録を全部読んで拾う (その場で行を作ったか直した時は、その行き先を書く)。締めは苦言を判定せず、締めの中で決まり (rules・profile・skill) を書かない
    - 書いた file の path: 自分の段の rules や見本に、この session で書いた言葉。path はエージェントの根から
      - **資料の頁を良いと言われた言葉は、その資料の作業場の根の `exemplars.md` に 1 行書き (資料と見出しの番号・言われた言葉のまま・何が良かったか)、行き先はその path にする**。作業場の外へは出さない (道具の作法 `craft.md` の「運び方」)
      - **資料への直しの言葉のうち、ほかの資料にも効く物は、境界の名前・客先・中身を入れない決まりの文に直し、行き先を資料の道具の段の行にする** (境界の中のタブも同じ。伝言では送らない): `tabs deck add task "資料の直し: <決まりの文>" --book <帳面> --parent <受ける親> --assignee <資料の道具の段> --done-condition "この文が道具の作法か検査に入って develop に在るか、入れない理由が行に書いてある" --start-planned <今日> --due <1 週間後の日> --no-depends --estimate-head-pct 0.02 --estimate-children-pct 0 --estimate-hours 0.2`。帳面・親・段の名前は、エージェントの地図の skill の宛先の表に在る
@@ -68,8 +67,8 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
   - **`操作者の返事待ち` に書くのは、訊いた後の操作者の発話にその問いへの言及が 1 つも無い物だけ**。書く前に、この session の操作者の発話を問いごとに照らす。context に在るうちに行う
   - Why: 答えの出た問いを「返事待ち」と書くと、次の session が同じ問いを訊き直すか、確かめるために会話の記録を全部読み直して context を食う。段の `log.md` の 1 件だけで、何が決まって何が残っているかが読める形にする。操作者が 2 度答えた問いを 2 session 続けて「返事待ち」と書いた実例がある
 - **機械の段** (必須。上の書き物を全部書いた後に、1 回の呼びで流す): `bash .tooling/session-end/close-checks.sh <journal-dir>... --nn <NN> [--except <番号>...]` を打つ。境界の中の階層のタブは `--boundary` を足す。`<journal-dir>` は当 session が触った階層の `<段>/journal` を全部並べ (段の `log.md` はその 1 つ上。名前が `journal` で在る folder だけが通り、ほかの語は何も走らせずに exit 2)、NN は Step 0 の採番を渡す。`--except` は Step 1 の一覧で外した行の番号で、`--except 241 260` と続けて並べても、`--except 241 --except 260` と分けても、全部外れる (数でない語か次の `-` の語で止まる)。journal の folder は `--except` の列より前か `--nn` の後ろに置く
-  - 流すのは順に、`extract-artifact-index.sh` (階層ごと。触跡の自動抽出で、PC ローカル) / `tab_health.py` (`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る) / 階層ごとの発話の拾い直しと `check_log_words.py` (段の `log.md` のこの session の 1 件の `### 言われた事` の番号が発話の全部と重なるか。言語 model は呼ばない) / `check_complaint_destinations.py` (苦言の語を含む発話の行が、行き先に意見の行・直した所・`苦言でない: <理由>` のどれかを持つか。語の一覧は `complaint-words.txt`) / `extract-touched-tasks.py` (この session で書いた Deck の行が、全部 `log.md` の経緯を持つか。1 回だけ) / `--boundary` の時の `session-end-precheck.py` (持たないエージェントでは飛ばす)
-  - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して同じ命令を打ち直す。`log-words` の赤は、出た番号の行を `### 言われた事` に足す (余る番号は消す)。`complaint-destinations` の赤は、出た番号の行の行き先を、意見の行か直した所に直すか、苦言でなければ `苦言でない: <理由>` にする (当たった語と直し方は赤の出力が言う)。`touched-tasks` の赤は、出た番号の行へ `tabs deck log` で 1 件足す
+  - 流すのは順に、`extract-artifact-index.sh` (階層ごと。触跡の自動抽出で、PC ローカル) / `tab_health.py` (`WARN` なら、この session で自分が立てた子と残り物を片付けてから締める。kill は操作者の承認の後。normal 以外のタブは自分の子だけを見る) / 階層ごとの発話の拾い直しと `check_log_words.py` (段の `log.md` のこの session の 1 件の `### 言われた事` の番号が発話の全部と重なるか。言語 model は呼ばない) / `extract-touched-tasks.py` (この session で書いた Deck の行が、全部 `log.md` の経緯を持つか。1 回だけ) / `--boundary` の時の `session-end-precheck.py` (持たないエージェントでは飛ばす)
+  - 出るのは段ごとに 1 行で、赤の段だけ全文が出る。最後の行が `close-checks: RED (…)` なら直して同じ命令を打ち直す。`log-words` の赤は、出た番号の行を `### 言われた事` に足す (余る番号は消す)。`touched-tasks` の赤は、出た番号の行へ `tabs deck log` で 1 件足す
 - **派生の足しの段**: 派生の根に `session-end.md` が在れば、その中の段を Step 2 の後・Step 3 の前に踏む。無ければ飛ばす
 - **締めでやらない物**: 現在地 (`vision.md`) は、現在地が動いた作業の turn で書き換える。 機械の状態 (番人・配備・器・負荷) の検査は締めでも起動でも流さず、 器の更新が測った結果を起動の hook が読む
 
@@ -133,7 +132,7 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 
 1. 前の会話が書き出した `<journal-dir>/<日付>/session-<NN>-operator-words.jsonl` を読む (NN は前の 1 件の `- 回:` の番号)
 2. 前の 1 件の末尾に `### 言われた事` を足し、Step 1 のとおり 1 本ずつ行き先を付ける
-3. `python3 .tooling/session-end/check_log_words.py <journal-dir> --nn <前の NN>` と `python3 .tooling/session-end/check_complaint_destinations.py <journal-dir> --nn <前の NN>` を流し、赤を直す。`close-checks.sh` は今の会話の発話を前の番号の file に足すので、ここでは使わない。日付が変わった後は、前者は今日の件しか見ないので番号を目で比べ、後者には `--day <前の日付>` を付ける
+3. `python3 .tooling/session-end/check_log_words.py <journal-dir> --nn <前の NN>` を流し、赤を直す。`close-checks.sh` は今の会話の発話を前の番号の file に足すので、ここでは使わない。日付が変わった後は、今日の件しか見ないので番号を目で比べる
 4. `- 残した締め:` の行を消し、Step 3 で push する
 
 **同じ session で 2 度目の締めは、1 度目の `log.md` の 1 件に書き足す**。番号は 1 度目の物を使う。

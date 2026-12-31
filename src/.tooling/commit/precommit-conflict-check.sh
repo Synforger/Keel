@@ -28,10 +28,8 @@ check_duplicate_sections() {
 
     # 既存 file の section 名と突き合わせ
     local WARNED=0
-    ALL_RULE_FILES=$(find . \
-        -path "./.git" -prune -o \
-        -path "./.claude/worktrees" -prune -o \
-        -path "*/_wt" -prune -o \
+    # 探すのは決まりの file が在り得る所だけ (= 根から歩くと、 git に載らない下書きの量だけ commit が遅くなる)
+    ALL_RULE_FILES=$(find ./CLAUDE.md ./profile ./rules ./.claude/skills \
         \( \
           -path "./CLAUDE.md" -o \
           -path "./profile/*.md" -o \

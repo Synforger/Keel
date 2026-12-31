@@ -22,7 +22,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
-from nested_checkouts import is_inside_nested_checkout  # noqa: E402
+from nested_checkouts import walk_tree  # noqa: E402
 from tier_paths import TIERS_DIR, refused_tiers  # noqa: E402
 
 FNAME_RE = re.compile(r"^session-0*(\d+)\.md$")
@@ -41,13 +41,10 @@ def frontmatter(text: str) -> str:
 def main() -> int:
     root = pathlib.Path(".")
     violations = 0
-    refused = refused_tiers(root.resolve())
-    for path in sorted(root.glob("**/journal/**/session-*.md")):
-        if ".git" in path.parts or is_inside_nested_checkout(root, path):
-            continue
-        # A tier the entry guard refuses is not read: neither its journals nor their paths are checked
-        if any((root.resolve() / path).is_relative_to(folder) for folder in refused):
-            continue
+    # A tier the entry guard refuses is not read: neither its journals nor their paths are checked
+    found = (pathlib.Path(folder) / name for folder, names in walk_tree(str(root), refused_tiers(root.resolve()))
+             if "journal" in pathlib.Path(folder).parts for name in names)
+    for path in sorted(found):
         m = FNAME_RE.match(path.name)
         if not m:
             continue

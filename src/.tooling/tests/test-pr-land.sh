@@ -259,15 +259,15 @@ check "ちょうど 60 秒なら内訳を出さない (exit ${code}): ${out}" \
 scene wait-long yes "${PASS}"
 printf '%s\n' 0 61 > "${FAKE_GH}/clock"; durations lint=12 build=50 unit=31 docs=3 slow=44
 out="$(land 7)"; code=$?
-check "60 秒を超えたら通った行の次に、 長い順に 3 本だけ言う (exit ${code}): ${out}" \
+check "60 秒を超えたら merge の後に、 長い順に 3 本だけ言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] \
-        && [[ "${out}" == *"pr-land: #7 checks passed (1) after 61s"$'\n'"pr-land: #7 ${LONGEST} build 50s, slow 44s, unit 31s"$'\n'* ]] && [[ "${out}" != *"lint 12s"* ]]; echo $?)"
+        && [[ "${out}" == *"pr-land: #7 checks passed (1) after 61s"$'\n'*"merged into main"*"pr-land: #7 ${LONGEST} build 50s, slow 44s, unit 31s"* ]] && [[ "${out}" != *"lint 12s"* ]]; echo $?)"
 
 scene wait-unread yes "${PASS}"
 printf '%s\n' 0 200 > "${FAKE_GH}/clock"
 out="$(land 7)"; code=$?
 check "検査ごとの秒を読めない時は、 読めないと 1 行言って merge は進める (exit ${code}): ${out}" \
-    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"checks passed (1) after 200s"$'\n'"pr-land: #7 ${UNREAD}"$'\n'* ]] && [[ "${out}" != *"${LONGEST}"* ]]; echo $?)"
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"checks passed (1) after 200s"$'\n'*"merged into main"*"pr-land: #7 ${UNREAD}"* ]] && [[ "${out}" != *"${LONGEST}"* ]]; echo $?)"
 scene wait-skipped yes "${PASS}"
 printf '%s\n' 0 200 > "${FAKE_GH}/clock"
 printf '%s' '[{"name":"skipped","startedAt":"0001-01-01T00:00:00Z","completedAt":"0001-01-01T00:00:00Z"},{"name":"queued","startedAt":"","completedAt":""},{"name":"odd","startedAt":"soon","completedAt":null}]' > "${FAKE_GH}/durations"

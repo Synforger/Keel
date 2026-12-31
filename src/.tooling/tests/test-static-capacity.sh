@@ -14,6 +14,7 @@
 #   9. 見本の木 (= tests/helpers/sample_tree.py) で、 根の直下の段は 20 KB、 その下の段は
 #      10 KB の上限になり、 階層の path そのままの名前で赤になる。 git が無視する段は commit の検査で WARN にとどまり、
 #      締めの検査で自分の階層なら止まる
+#  10. 段の一覧 (lib/tier_paths.py) が引けない → exit 1、 NOT MEASURED と言う
 #
 # macOS 標準の /bin/bash (= 3.2) と PATH の bash の両方で回す (= 3.2 だけが空配列の展開で落ちる)。
 #
@@ -266,6 +267,13 @@ for SH in /bin/bash bash; do
     printf 'shared rules/base.md\n' > "$r/load.txt"
     printf '!rules/base.md  # not yet\n' > "$r/.synced-paths.txt"
     expect "a shared file the agent does not have counts nothing" 0 "static_capacity: OK" "$r"
+done
+
+# 段の一覧が引けない時は、 溢れた段を見ていないのに緑と言わない
+for SH in /bin/bash bash; do
+    r=$(make_repo)
+    printf 'import sys\nsys.exit(3)\n' > "$r/.tooling/lib/tier_paths.py"
+    expect "the tiers cannot be listed: not measured, and red" 1 "static_capacity: NOT MEASURED (the tiers could not be listed)" "$r"
 done
 
 echo "elapsed: $(( $(date +%s) - start ))s"

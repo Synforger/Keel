@@ -152,7 +152,13 @@ fi
 # 何段続いても全部の段 (= 階層の列挙は tier_paths.py が 1 か所で持つ)。 上限は深さで選び、 根の直下の段が
 # PROJECT、 その下は何段目でも SUBPROJECT。 表示名は階層の path そのまま (= 持ち主の振り分け
 # startup/owner_routing.py が、 表示名を階層として読む)
+if ! tier_list=$(measured_tiers); then
+    echo "static_capacity: NOT MEASURED (the tiers could not be listed)"
+    echo "  - agent parent: 段の一覧が引けないので数えていない (python3 .tooling/lib/tier_paths.py を打つ)"
+    exit 1
+fi
 while IFS= read -r tier; do
+    [ -n "$tier" ] || continue      # 段が 1 つも無い時の空の 1 行
     t_dir="${tier}/"
     # 階層の path は folder と名前の組なので、 `/` が 2 つ以上なら 2 段目より下
     if [[ "$tier" == */*/* ]]; then
@@ -169,7 +175,7 @@ while IFS= read -r tier; do
         is_untracked_tier "$t_dir" || overflow_files+=("${t_files[@]}")
     fi
     check_skills "$tier" "$t_dir" "$t_skills_limit"
-done < <(measured_tiers)
+done <<<"${tier_list}"
 
 # bash 3.2 は set -u の下で空配列の展開を unbound と見なすので、 在る時だけ展開する
 for w in ${warns[@]+"${warns[@]}"}; do echo "$w"; done

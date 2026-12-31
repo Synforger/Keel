@@ -9,6 +9,8 @@ import os
 import subprocess
 from dataclasses import dataclass
 
+from tier_paths import TIERS_DIR
+
 MAIN_BRANCHES = ("develop", "main", "master")
 DEFAULT_OWNER = "normal"
 COMMAND_TIMEOUT_S = 20
@@ -22,6 +24,8 @@ class Leftover:
     kind: str
     name: str
     detail: str
+    #: この物が乗る branch (branch・worktree・PR の head)。無い物は空
+    branch: str = ""
 
 
 def find_repos(roots: list[str]) -> list[str]:
@@ -67,6 +71,12 @@ def split_by_tier(repos: list[str], owners: dict[str, str], tier: str) -> tuple[
     return mine, others
 
 
+def is_tier_repo(repo: str, owners: dict[str, str]) -> bool:
+    """持ち主がこのエージェントの段の repo か。段でない値 (別の持ち主) の repo は、どの段の締めにも出さない。"""
+    owner = owner_of(repo, owners)
+    return owner == DEFAULT_OWNER or owner.startswith(f"{TIERS_DIR}/")
+
+
 def stash_count(repo: str) -> int:
     """repo の stash の本数。"""
     return len(_git(repo, "stash", "list").splitlines())
@@ -88,10 +98,9 @@ def list_leftovers(repo: str, gh_command: list[str] | None, count_stash: bool = 
         if branch in MAIN_BRANCHES:
             continue
         ahead = _git(repo, "rev-list", "--count", f"{base}..{branch}").strip() if base else "?"
-        found.append(Leftover(name, "branch", branch, f"{base or '基準なし'} より {ahead} commit 先・最後 {date}"))
-    worktrees = [line[len("worktree ") :] for line in _git(repo, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
-    for path in worktrees[1:]:
-        found.append(Leftover(name, "worktree", os.path.basename(path), _home(path)))
+        found.append(Leftover(name, "branch", branch, f"{base or '基準なし'} より {ahead} commit 先・最後 {date}", branch))
+    for path, branch in _worktrees(repo)[1:]:
+        found.append(Leftover(name, "worktree", os.path.basename(path), _home(path), branch))
     stashes = _git(repo, "stash", "list").splitlines() if count_stash else []
     if stashes:
         found.append(Leftover(name, "stash", str(len(stashes)), stashes[0][:80]))
@@ -109,7 +118,17 @@ def _open_prs(repo: str, name: str, gh_command: list[str]) -> list[Leftover]:
         prs = json.loads(out) if out.strip() else []
     except ValueError:
         return [Leftover(name, "pr", "?", "open の PR を読めなかった")]
-    return [Leftover(name, "pr", f"#{pr['number']}", f"{pr['headRefName']}・最後 {pr['updatedAt'][:10]}・{pr['title'][:60]}") for pr in prs]
+    return [Leftover(name, "pr", f"#{pr['number']}", f"{pr['headRefName']}・最後 {pr['updatedAt'][:10]}・{pr['title'][:60]}", pr["headRefName"]) for pr in prs]
+
+
+def _worktrees(repo: str) -> list[tuple[str, str]]:
+    """worktree の (path, 出している branch)。1 本目は repo 自身で、branch の上に居ない物の branch は空。"""
+    found: list[tuple[str, str]] = []
+    for block in _git(repo, "worktree", "list", "--porcelain").split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if "worktree" in fields:
+            found.append((fields["worktree"], fields.get("branch", "").removeprefix("refs/heads/")))
+    return found
 
 
 def _base_ref(repo: str) -> str:

@@ -202,6 +202,8 @@ templates/claude-parent.json
 .tooling/lib/rule_effect.py
 .tooling/lib/usage_cost.py
 .tooling/lib/repo_leftovers.py
+.tooling/lib/branch_maker.py
+.tooling/lib/branch_maker_store.py
 .tooling/lib/leftover_keep.py
 .tooling/lib/pc_label.py
 .tooling/lib/plan_units.py
@@ -273,6 +275,7 @@ load.txt
 .tooling/tests/test-fixed-cost-summary.sh
 .tooling/tests/test-startup-size.sh
 .tooling/tests/test-plan-run.sh
+.tooling/tests/test-branch-maker.sh
 .tooling/tests/test-usage-records-cache.sh
 .tooling/tests/test-plan-cost.sh
 .tooling/tests/test-find-image.sh

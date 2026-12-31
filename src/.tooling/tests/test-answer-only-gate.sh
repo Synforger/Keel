@@ -432,6 +432,17 @@ say h11 "<pasted_content id=\"c\">
 </pasted_content id=\"c\">"
 held pass "貼り付けだけの操作者の発話でも外れる" h11 p1
 
+# Deck の行の画面で長く書いた言葉は、 貼り付けの包みに入っても操作者の言葉
+say h14 "<pasted_content id=\"d\">
+1 行目
+待って
+[Deck の行の画面から personal#7]
+</pasted_content id=\"d\">"
+held deny "行の画面から長く書いた「待って」も数える" h14 p1
+say h15 "続けて
+[Deck の行の画面から personal#7]"
+held pass "行の画面からの頼みでは止まらない" h15 p1
+
 # 古い印を消す掃除は、 持ち続ける印に触らない
 say h12 "待って"
 python3 - "${ANSWER_ONLY_STATE_DIR}" <<'PY'

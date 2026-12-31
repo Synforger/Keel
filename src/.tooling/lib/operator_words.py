@@ -57,6 +57,8 @@ CLIENT_OPENING_END = "(the operator did not type this):"
 # 封筒の block の頭の tag。 `<name …/>` はその 1 つで閉じる
 BLOCK_HEAD = re.compile(r"\s*<(?P<tag>[a-z][a-z0-9-]*)\b[^>\n]*?(?P<closed>/?)>")
 CLOSE_BLOCK = re.compile(r'\A<session-rollover\b[^>\n]*\bphase="close"')
+# client が、 Deck の行の画面で書かれた言葉に付ける 1 行 (= 番人の `order.py` の ROW_SCREEN_LINE と client の `typed_words.py` と同じ形)
+ROW_SCREEN_LINE = re.compile(r"^[ \t]*\[Deck の行の画面から [^\n]+#[0-9]+\][ \t]*$\n?", re.MULTILINE)
 PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content[^>\n]*>", re.DOTALL)
 # 取り込みの 1 頁で、本文に並べる文言の直しの数の上限 (= 残りは前後の版を開けば読める)
 MAX_REVIEW_WORDS = 10
@@ -148,7 +150,8 @@ def _starts_like_envelope(text: str) -> bool:
 def prompt_words(prompt: str) -> str | None:
     """hook が受ける発話の文のうち、 操作者が打った言葉。 封筒や知らせだけなら None、 貼り付けだけの発話なら空。
 
-    封筒の後ろに続く文は、 操作者が打った言葉に数える (= 止めた turn の入力に、 積まれた封筒と打った言葉が 1 つに入る)。"""
+    封筒の後ろに続く文は、 操作者が打った言葉に数える (= 止めた turn の入力に、 積まれた封筒と打った言葉が 1 つに入る)。
+    Deck の行の画面で書かれた言葉は、 長いと Claude Code が貼り付けとして包むので、 行を名指す 1 行が在れば包みの中も数える。"""
     text = PASTED_TAG.sub("", prompt).strip()
     if text.partition("\n")[0].endswith(CLIENT_OPENING_END):
         blocks, rest = _client_blocks(text)
@@ -156,6 +159,8 @@ def prompt_words(prompt: str) -> str | None:
         if rest and not _starts_like_envelope(rest):
             said.append(rest)
         return "\n".join(said) if said else None
+    if ROW_SCREEN_LINE.search(text):
+        return ROW_SCREEN_LINE.sub("", text).strip()
     typed = PASTED_BLOCK.sub("", prompt).strip()
     if not text or _starts_like_envelope(typed or text):
         return None

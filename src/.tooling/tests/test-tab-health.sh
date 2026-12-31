@@ -1,7 +1,7 @@
 #!/bin/bash
 # .tooling/startup/tab_health.py の test。 身代わりの ps・tmux・lsof・launchctl と作り物のタブの一覧を置き、
 # server が 1 本で残り物が無い時に ok、 同じ名前の server が 2 本の時と一覧に無い session が在る時に WARN、
-# 一覧が読めない時に UNKNOWN になる事を確かめる。
+# 一覧が読めない時と本番の server が居ない時に UNKNOWN になる事、 別の socket の client (= 試験や測りが立てた物) を数えない事を確かめる。
 #
 #   bash .tooling/tests/test-tab-health.sh
 set -uo pipefail
@@ -16,17 +16,20 @@ BIN="${T}/bin"
 mkdir -p "${BIN}" "${T}/platform/state/claude-pwa-client/data"
 export AGENT_PLATFORM_ROOT="${T}/platform"
 META="${T}/platform/state/claude-pwa-client/data/session_meta.json"
+# 本番の socket の名前 (= client の backend/terminal/runner.py の platform_socket_name と同じ式)
+SOCKET="agent-platform-$("${PYTHON}" -c 'import hashlib, os, sys; print(hashlib.sha1(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:8])' "${AGENT_PLATFORM_ROOT}")"
 
-# 身代わり: <server の pid を空白区切り> <tmux の session を空白区切り>
+# 身代わり: <本番の server の pid を空白区切り> <本番の tmux の session を空白区切り>。 別の socket の client が 1 本、 いつも残り物つきで居る
 fake() {
     {
         echo '#!/bin/bash'
         for pid in $1; do
-            echo "echo '${pid} tmux -L sock-x new-session -d -s claudepwa-sentinel -x 8 -y 2 /bin/sh'"
+            echo "echo '${pid} tmux -L ${SOCKET} new-session -d -s claudepwa-sentinel -x 8 -y 2 /bin/sh'"
         done
+        echo "echo '900 tmux -L cpc-meas new-session -d -s claudepwa-sentinel -x 8 -y 2 /bin/sh'"
         echo "echo '999 zsh -il'"
     } > "${BIN}/ps"
-    printf '#!/bin/bash\nfor s in %s; do echo "$s"; done\n' "$2" > "${BIN}/tmux"
+    printf '#!/bin/bash\n[ "$2" = %s ] || { echo pwa-ses_meas; exit 0; }\nfor s in %s; do echo "$s"; done\n' "${SOCKET}" "$2" > "${BIN}/tmux"
     printf '#!/bin/bash\nprintf "HEAD\\na\\nb\\n"\n' > "${BIN}/lsof"
     printf '#!/bin/bash\necho "maxfiles 256 unlimited"\n' > "${BIN}/launchctl"
     chmod +x "${BIN}"/*
@@ -40,13 +43,16 @@ check() { # <名前> <期待の正規表現>
 
 echo '[{"id": "ses_a", "created_at": 0}, {"id": "ses_b", "created_at": 0}]' > "${META}"
 fake "100" "claudepwa-sentinel pwa-ses_a pwa-ses_b"
-check "1 本で残り無し" '^tab_health: ok \(タブ 2 \(24 時間で作られた 0\)・server の開いた file 2 \(天井 256\)\)$'
+check "1 本で残り無し (別の socket の client の残りは数えない)" '^tab_health: ok \(タブ 2 \(24 時間で作られた 0\)・server の開いた file 2 \(天井 256\)\)$'
 
 fake "100 200" "claudepwa-sentinel pwa-ses_a"
-check "server 2 本" '^tab_health: WARN sock-x の server が 2 本 \(pid 100, 200\)'
+check "server 2 本" '^tab_health: WARN '"${SOCKET}"' の server が 2 本 \(pid 100, 200\)'
 
 fake "100" "claudepwa-sentinel pwa-ses_a pwa-ses_zz"
 check "一覧に無い session" '^tab_health: WARN 一覧に無い tmux session 1 \(pwa-ses_zz\)'
+
+fake "" ""
+check "本番の server が居ない" '^tab_health: UNKNOWN \(client の tmux の server が見つからない'
 
 rm -f "${META}"
 check "一覧が読めない" '^tab_health: UNKNOWN \(タブの一覧を読めない'

@@ -187,6 +187,23 @@ check "without the client's tabs the resident entry cannot say same_login is non
 cp "${T}/client_capacity.stub" "${R}/.tooling/startup/client_capacity.py"
 check "resident-checks prints no heading or rule" bash -c '! grep -q "^=====" "$1"' _ "${T}/out"
 
+# 番人の「記録だけ」の検査: 番人の scripts/trials.sh の終了の番号が 1 (3 日を超えて記録だけ) と 2 (記録が読めない) の時だけ行が出る
+mkdir -p "${T}/guard/scripts"
+trials() { # <終了の番号> <出す行>
+    printf '#!/bin/bash\necho "%s"\nexit %s\n' "$2" "$1" > "${T}/guard/scripts/trials.sh"
+    run_entry resident-checks.sh GUARD_CLONE="${T}/guard"
+}
+check "a guard without the script says nothing of its trials" lacks 'guard_trials'
+trials 0 'trials: same-files stops, for 1 day(s): 0 of 5 pushes would have stopped'
+check "a guard whose trials are in order says nothing" lacks 'guard_trials'
+trials 1 'trials: same-files records only, for 5 day(s): 0 of 5 pushes would have stopped'
+check "a check that has recorded only for too long is named" \
+    has 'guard_trials: RECORDS ONLY for more than 3 days (same-files records only, for 5 day(s): 0 of 5 pushes would have stopped)'
+trials 2 'trials: same-files the record cannot be read (PermissionError)'
+check "a record that cannot be read is UNKNOWN" has 'guard_trials: UNKNOWN (exit 2: trials: same-files the record cannot be read (PermissionError))'
+trials 1 'ModuleNotFoundError: No module named guard_places'
+check "a script that broke with exit 1 is UNKNOWN, not an overdue trial" has 'guard_trials: UNKNOWN (exit 1: ModuleNotFoundError'
+
 # 終わらない手 1 本は、 締め切りで子の process ごと止め、 終わった手の行は残し、 頭に partial の行と手ごとの秒を出す
 printf 'sleep 60 &\necho $! > "%s/slow.pid"\nwait\n' "${T}" > "${R}/.tooling/startup/local.d/slow.sh"
 slow_started=$SECONDS
@@ -200,7 +217,7 @@ check "the unfinished step says how long it was given and the load" has 'local: 
 check "the steps that finished keep their lines" all_of '^weekly_audit: ' '^git_guard: ' '^platform_check: ' '^tool_actions(' '^plan_budget('
 check "the unfinished step's own lines are dropped" lacks 'local_watch: '
 check "the stopped step's child process is gone" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "${T}/slow.pid"
-check "the times file has a row per step, > the deadline for the stopped one" bash -c 'grep -qx "local >2" "$1" && grep -Eq "^git_guard [0-9]+$" "$1" && [ "$(wc -l < "$1")" -eq 21 ]' _ "${T}/times"
+check "the times file has a row per step, > the deadline for the stopped one" bash -c 'grep -qx "local >2" "$1" && grep -Eq "^git_guard [0-9]+$" "$1" && [ "$(wc -l < "$1")" -eq 22 ]' _ "${T}/times"
 rm -f "${R}/.tooling/startup/local.d/slow.sh"
 
 # --- 締め: 作業の散らかりの手と、 初回は集計の手。 赤は段ごとの file に置く -----------------------------------

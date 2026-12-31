@@ -19,6 +19,8 @@ NORMAL_ROWS: dict[str, str] = {
     "model_pin": r"^model_pin: (ok|\(skipped)",
     "effort_pin": r"^effort_pin: (ok|\(skipped)",
     "guard_deploy": r"^guard_deploy: (ok|\(skipped)",
+    # 健全な時は行を出さないので、 出た行はどれも警告
+    "guard_trials": r"(?!)",
     "clone_deploy": r"^clone_deploy\([^)]*\): ok",
     "platform_check": r"^platform_check: clean",
     "tab_health": r"^tab_health: ok",

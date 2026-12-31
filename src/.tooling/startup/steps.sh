@@ -355,6 +355,22 @@ print(differ, missing, extra)
     fi
 }
 
+# 6e2. 番人の「記録だけ」の検査 (= 新しい検査を、 何も止めずに数えるだけで入れた物) が、 止める設定に変わらないまま 3 日を
+#      超えていないか。 判定は番人の scripts/trials.sh の終了の番号 (0 = 問題なし、 1 = 超えた物が在る、 2 = 記録が読めない)。
+#      問題の無い時と、 script の無い番人では何も出さない。 番人の部品は shell から呼ぶ (= 理由は guard-place.sh の guard_repo_kind)
+step_guard_trials() {
+    local clone="${GUARD_CLONE:-$(cd -P "$HOME/.git-hooks/scripts" 2>/dev/null && cd .. && pwd)}" out rc=0 overdue=""
+    [ -f "$clone/scripts/trials.sh" ] || return 0
+    out="$(bash "$clone/scripts/trials.sh" 2>&1)" || rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 1 ] && overdue="$(sed -n 's/^trials: \(.* records only.*\)$/\1/p' <<< "$out" | paste -sd ';' -)"
+    if [ -n "$overdue" ]; then
+        echo "guard_trials: RECORDS ONLY for more than 3 days ($overdue)"
+    else
+        echo "guard_trials: UNKNOWN (exit $rc: $(tail -n 1 <<< "$out"))"
+    fi
+}
+
 # 6f. この機械が手元の clone から配備している repo が、 origin より遅れていないか (= 判定の真値は
 #     check-deployed-clones.sh)。 派生が deployed-clones.txt に宣言した clone だけを見る。 宣言が無ければ何も出さない
 step_clone_deploys() {

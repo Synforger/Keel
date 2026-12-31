@@ -25,7 +25,7 @@ lib/claude-launch.py                   | tests/test-claude-launch.sh        | �
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 段の下にさらに段が続く時も、 発話の名前と封筒の階層で何段でも同じ手順で決まり、 段ごとの skill の folder を渡す
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 根の `tiers/` から下の段の `tiers/` へ、 上の段から同じ手順で下る。 文法に無い階層を運ぶ封筒は段に採らない
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 自動の入れ替えで起動し直された時と、 client が階層ごとに立てたタブ (= `<tab-open>`) は、 封筒が運ぶ階層で起動する
-lib/claude-launch.py                   | tests/test-claude-launch.sh        | 起動の前の pull で退避した変更の戻しが衝突したら、 起動は続けて file の名前を言う
+lib/claude-launch.py                   | tests/test-claude-launch.sh        | 起動の前の pull は、 取り込む file に書きかけが重なれば何も動かさず退避もせず、 起動は続けて理由と file の名前を言う
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | `--child` の起動は子のタブとして、 最初の発話の `<child-start>` の階層で起動し、 エージェントを pull しない。 `--child` の無い起動は子の印を受け継がない
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | エージェントの folder は起動の file の置き場で決まり (= 受け継いだ `AGENT_ROOT` では決めない)、 `AGENT_ROOT` で session に渡る
 lib/claude-launch.py                   | tests/test-claude-launch.sh        | 階層ごとの model の表 (`TIER_MODELS`) に在る階層は表の model で起動し (= `normal` は fable)、 表に無い階層は `MODEL` で起動する
@@ -181,9 +181,11 @@ session-end/complaint-words.txt         | tests/test-complaint-destinations.sh |
 session-end/extract-touched-tasks.py     | tests/test-touched-tasks.sh         | 会話の記録から `tabs deck <命令> <番号>` を打った行と `<帳面>#<番号>` を書いた行を一覧にし (命令は引用符と heredoc を読んで割った段の頭の語だけで、 番号は最初の引数だけ。 道具の返りの番号と PR の番号は数えない)、 書いた行に `tabs deck log` (か、 「済」の 1 件を足したと返った `tabs deck done`) が無ければ理由を出して exit 1。 `--except` の番号は外す。 記録が無ければ exit 1
 session-end/touched_tasks.py             | tests/test-touched-tasks.sh         | 触った行の判定は、 書く命令と読む命令と `<帳面>#<番号>` の出現だけから決まり、 帳面が違っても番号が同じ行は 1 つに数え、 file にも状態にも触らない
 session-end/close-push.sh              | tests/test-close-checks.sh          | 名指された path だけを commit し、 取り込み → 容量 → push を続けて流し、 push の失敗は 1 回だけ流し直して、 止まった段と理由を最後の 1 行で出す。 打ち直せば取り込みから先が流れる
+session-end/close-push.sh              | tests/test-close-checks.sh          | 取り込みを git が断るか commit どうしが衝突したら、 作業の木を元のままにして退避もせず、 `STOPPED at merge` と理由と file の名前で止まる
 session-end/close-push.sh              | tests/test-close-checks.sh          | upstream の無い repo は、 commit だけして取り込みも push もせず、 最後の行に `no upstream` と書いて exit 0 で終わる
 session-end/close-push.sh              | tests/test-close-checks.sh          | commit と push は、 入口の番人が打った命令と同じに読める形で書き (= 素の git の命令・folder を移らない)、 エージェントの repo の外から呼ばれたら何もせずに止まる
 session-end/close-push.sh              | tests/test-close-checks.sh          | 同じ repo で走る close-push を 1 本ずつにする。 git の共通の folder の中の `close-push.lock` を取れなければ 1 秒ごとに待つ。 待つ上限は `CLOSE_PUSH_LOCK_WAIT` 秒 (= 既定 120) で、 越えたら持っている pid を名指して (= pid の無い folder は `unknown`) `STOPPED at lock` で止まる。 持つ pid が死んでいる鍵と、 pid の無いまま 30 秒を過ぎた folder は外して取り直し、 抜ける時は自分が取った鍵だけを外す
+lib/take_in.py                         | tests/test-take-in.sh               | 追う branch の取り込みは退避も rebase もしない merge で、 ほかのタブの commit していない中身・index・`git stash list` は取り込みの前と後で同じ。 取り込めない時 (= 取り込む file に書きかけ・未 commit の削除が重なる、 分かれた履歴で stage した物が在る、 進行中の merge が在る、 commit どうしの衝突) は作業の木を元のままにして、 最後の行に理由と file の名前を出して exit 1
 lib/dir_lock.py                        | tests/test-dir-lock.sh              | 鍵の folder (`close-push.lock`) は、 pid を書いた一時の folder を `rename` して名前を得るので、 取る途中で殺されても pid の無い鍵の名の folder は残らない。 殺された取り手の一時の folder は、 次の取り手が pid の死を見て外す
 lib/dir_lock.py                        | tests/test-dir-lock.sh              | 鍵の folder に pid が無ければ、 作られてから 30 秒までは待ち (= `--wait` の間、 持ち主は `unknown`)、 30 秒を過ぎたら残り物として外して取る。 pid が在る鍵は、 その pid が死んでいれば外して取り、 生きていれば待って pid を名指す
 lib/dir_lock.py                        | tests/test-dir-lock.sh              | 鍵を外す口は、 鍵に書かれた pid が頼んだ pid と同じ時だけ外し、 違えば鍵を残す
@@ -347,7 +349,7 @@ lib/deployed_clone_store.py           | tests/test-deployed-clone-gate.sh  | 配
 distribute/sync-from-base.sh           | - 試すテストは型の repo の `.tooling/local-ci/test-sync-from-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の最新で上書きする
 distribute/promote-to-base.sh          | - 試すテストは型の repo の `.tooling/local-ci/test-promote-to-base.sh` で、 派生には降りない | 同期の一覧に在る file だけを、 基盤の branch へ書き戻す
 distribute/guard-update.sh             | tests/test-guard-update.sh         | エージェントの pull・番人の入れ替え・設定の配布を 1 本で行う
-distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まった時と、 退避した変更の戻しが衝突した時 (= file を名指す) は導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
+distribute/guard-update.sh             | tests/test-guard-update.sh         | 追う branch の無い repo では pull を飛ばしてそう名乗り、 番人の導入まで進む。 pull が止まった時と、 取り込みを断られるか衝突した時 (= file を名指す) は導入へ進まずに止まる。 1 回断られた fetch は打ち直して通る
 
 # --- 作業中に手で呼ぶ ---
 work/pr-land.sh                        | tests/test-pr-land.sh              | 検査が通るまで merge せず、 検査を待った先頭だけを merge し、 merge されるまで tag を打たない

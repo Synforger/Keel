@@ -59,7 +59,7 @@ PY
 SEED="${T}/seed"
 mkdir -p "${SEED}/.tooling/session-end" "${SEED}/.tooling/startup" "${SEED}/.tooling/lib" "${SEED}/journal"
 cp "${TOOLING}/session-end/close-checks.sh" "${TOOLING}/session-end/close-push.sh" "${SEED}/.tooling/session-end/"
-cp "${TOOLING}/lib/dir_lock.py" "${TOOLING}/lib/dir_lock_judge.py" "${SEED}/.tooling/lib/"
+cp "${TOOLING}/lib/dir_lock.py" "${TOOLING}/lib/dir_lock_judge.py" "${TOOLING}/lib/take_in.py" "${SEED}/.tooling/lib/"
 shell_stub "${SEED}/.tooling/session-end/extract-artifact-index.sh" extract 'wrote: index'
 # like the real one, it writes an index that differs every time
 sed -i.bak '2a\
@@ -250,6 +250,13 @@ other_machine "${P}" "${T}/second" theirs.md theirs
 git -C "${T}/second" commit -qm theirs -- theirs.md
 arrive "${P}" "${T}/second"
 echo again >>"${P}/mine.md"
+refuse 0
+push "${P}" -m "close: again" -- mine.md
+# git merges two lines of history only with an empty index, and nothing is set aside to get one
+check "a file another tab staged stops the merge of a remote that moved on, and is named" \
+    last "close-push: STOPPED at merge: take-in: merge-refused: other.md"
+check "it stays staged and nothing is sent" eval '[ "$(git -C "${P}" diff --cached --name-only)" = "other.md" ] && received 0'
+git -C "${P}" commit -qm "the other tab" -- other.md
 push "${P}" -m "close: again" -- mine.md
 check "a remote that moved on is taken in and pushed over" eval '[ "${code}" -eq 0 ] && at_remote "${P}"'
 check "their file is here" [ -f "${P}/theirs.md" ]
@@ -304,15 +311,19 @@ check "the commit is written out" grep -qE '^ *output="\$\(git commit ' "${TOOLI
 check "the push is written out" grep -qE 'output="\$\(git push 2>&1\)"' "${TOOLING}/session-end/close-push.sh"
 check "the script changes no folder" eval '! grep -qE "^[[:space:]]*(cd|pushd) " "${TOOLING}/session-end/close-push.sh"'
 
-# an edit nobody committed, over a line the remote changed
+# an edit nobody committed, over a line the remote changed: the intake is refused and the draft stays
 other_machine "${P}" "${T}/third" theirs.md "theirs now"
 git -C "${T}/third" commit -qm theirs-2 -- theirs.md
 arrive "${P}" "${T}/third"
 echo "unfinished" >"${P}/theirs.md"
 echo five >>"${P}/mine.md"
+before="$(remote_head "${P}")"
 push "${P}" -m "close: beside a draft" mine.md
-check "conflict markers from the autostash are named" has "conflict markers left after the rebase in: theirs.md"
-check "and the commit is still pushed" eval '[ "${code}" -eq 0 ] && at_remote "${P}"'
+check "a draft on a file coming in stops at the merge and names it" \
+    eval '[ "${code}" -eq 1 ] && last "close-push: STOPPED at merge: take-in: merge-refused: theirs.md"'
+check "the draft is as it was and nothing is stashed" \
+    eval '[ "$(cat "${P}/theirs.md")" = "unfinished" ] && [ -z "$(git -C "${P}" stash list)" ]'
+check "and nothing was pushed" [ "$(remote_head "${P}")" = "${before}" ]
 
 # a conflict between commits
 C="${T}/conflict"
@@ -323,8 +334,10 @@ arrive "${C}" "${T}/fourth"
 before="$(remote_head "${C}")"
 echo ours >"${C}/note.md"
 push "${C}" -m "close: conflicting" note.md
-check "a conflicting rebase exits 1" [ "${code}" -eq 1 ]
-check "it names the rebase as the stage" grep -q '^close-push: STOPPED at rebase: ' <<<"$(tail -n 1 <<<"${out}")"
+check "conflicting commits stop at the merge and name the file" \
+    eval '[ "${code}" -eq 1 ] && last "close-push: STOPPED at merge: take-in: merge-conflict: note.md"'
+check "the merge is undone" \
+    eval '[ "$(cat "${C}/note.md")" = "ours" ] && [ -z "$(git -C "${C}" status --porcelain --untracked-files=no)" ]'
 check "nothing was pushed" [ "$(remote_head "${C}")" = "${before}" ]
 
 # a repo with no upstream: committed, and neither taken in nor pushed

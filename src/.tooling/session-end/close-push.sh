@@ -6,9 +6,9 @@
 #   bash <agent-repo-root>/.tooling/session-end/close-push.sh -m <message> [-m <paragraph>...] <path>...
 #
 # Which paths may be named is the caller's to keep (the skill says); git reads relative ones from where the call stands.
-# A failed push gets one more fetch, rebase and push. The last line is `close-push: OK (...)` (exit 0), or
+# A failed push gets one more fetch, merge and push. The last line is `close-push: OK (...)` (exit 0), or
 # `close-push: STOPPED at <stage>: <reason>` (exit 1) under the failed command's output. A wrong argument exits 2.
-# The stages, in order: start (not called from the agent repo), lock, add, commit, fetch, rebase, capacity, push, verify.
+# The stages, in order: start (not called from the agent repo), lock, add, commit, fetch, merge, capacity, push, verify.
 # A repo whose branch has no upstream (a repo kept on one machine) is committed and left there: no intake, no push, and
 # the last line is `close-push: OK (no upstream: ..., not pushed)`.
 # Run again after a stop, it resumes: with nothing left to commit under the paths it goes on to the intake and push.
@@ -22,8 +22,8 @@
 #   - add: when `git add` stops (a named path is ignored or missing) the paths it already staged are unstaged again,
 #     so a stopped close leaves no half-staged paths for the next close to commit under the wrong message.
 #   - verify: the last stage reads the named paths once more and stops if any still holds a change that no commit
-#     took. This is the guard for what the lock cannot see: a `git rebase --autostash` typed by another tab sets
-#     the work tree and the index aside for a moment, and a close that reads the index then sees nothing to commit.
+#     took. This is the guard for what the lock cannot see: a `git stash` typed by another tab sets the work tree and
+#     the index aside for a moment, and a close that reads the index then sees nothing to commit.
 #
 # The git commands are written out here, and the script changes no folder: the agent entry guard reads them in this
 # file as commands of the folder the call stands in, and judges the commit and the push. A git command handed to a
@@ -65,14 +65,12 @@ stop() { # <stage>
     exit 1
 }
 
-# Fetch and rebase are two commands: a rebase reads no FETCH_HEAD, which every tab on this checkout shares.
+# Fetch and merge are two commands, so that a stop names which of the two it was. The merge is `lib/take_in.py`: it
+# stashes and rebases nothing, and where git refuses or the commits conflict it leaves the tree as it was, names the
+# files and this script stops.
 take_in_remote() {
-    local unmerged
     output="$(git fetch 2>&1)" || stop fetch
-    output="$(git rebase --autostash '@{u}' 2>&1)" || stop rebase
-    # git exits 0 even when putting the autostashed changes back leaves conflicts
-    unmerged="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
-    [ -z "$unmerged" ] || echo "close-push: WARN conflict markers left after the rebase in: $unmerged"
+    output="$(python3 "$ROOT/.tooling/lib/take_in.py" "$ROOT" --fetched 2>&1)" || stop merge
 }
 
 LOCK_WAIT="${CLOSE_PUSH_LOCK_WAIT:-120}"

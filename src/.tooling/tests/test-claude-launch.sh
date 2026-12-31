@@ -32,7 +32,7 @@ setup() {
     printf '{"fastMode": true, "theme": "dark"}\n' > "${T}/home/.claude/settings.json"
     mkdir -p "${T}/agent/.tooling/lib"
     cp "${TOOLING}/claude-launch.sh" "${T}/agent/.tooling/"
-    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${TOOLING}/lib/local_tier_names.py" "${T}/agent/.tooling/lib/"
+    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/take_in.py" "${T}/agent/.tooling/lib/"
     # claude の身代わり: 引数を 1 行ずつ、 環境変数を別 file に記録する。
     cat > "${T}/claude" <<'SH'
 #!/bin/sh
@@ -682,23 +682,24 @@ launch --first-message-file "${T}/msg"
 check "エージェントが pull できなくても起動は続く" [ -e "${T}/out/args" ]
 check "pull が止まったら 1 行で言う" grep -q "agent の pull が止まりました" "${T}/out/stderr"
 
-# 退避した手元の変更の戻しが衝突しても、 git の rebase は 0 で終わる
+# 取り込む file に書きかけが重なる時は、 取り込まず、 書きかけを動かさずに、 file の名前を言って起動する
 pull_setup
-printf '[user]\n\tname = t\n\temail = t@example.invalid\n' > "${T}/home/.gitconfig"
-tgit -C "${T}/agent" pull -q --rebase
-tgit -C "${T}/other" pull -q --rebase 2>/dev/null
+tgit -C "${T}/agent" pull -q --ff-only
 printf 'base\n' > "${T}/other/shared.txt"
 tgit -C "${T}/other" add shared.txt
 tgit -C "${T}/other" commit -q -m base
 tgit -C "${T}/other" push -q origin HEAD:master
-tgit -C "${T}/agent" pull -q --rebase
+tgit -C "${T}/agent" pull -q --ff-only
 printf 'theirs\n' > "${T}/other/shared.txt"
 tgit -C "${T}/other" commit -q -m theirs -- shared.txt
 tgit -C "${T}/other" push -q origin HEAD:master
 printf 'mine\n' > "${T}/agent/shared.txt"
 printf 'おはよう' > "${T}/msg"
 launch --first-message-file "${T}/msg"
-check "pull の戻しが衝突したら、 file の名前を言う" grep -q "衝突の印.*shared.txt" "${T}/out/stderr"
+check "取り込む file に書きかけが重なったら、 file の名前を言う" grep -q "merge-refused: shared.txt" "${T}/out/stderr"
+check "書きかけは動かさず、 退避もしない" \
+    eval '[ "$(cat "${T}/agent/shared.txt")" = mine ] && [ -z "$(tgit -C "${T}/agent" stash list)" ]'
+check "取り込めなくても claude を起動する" [ -s "${T}/out/args" ]
 
 # --- 子のタブ ----------------------------------------------------------------------
 

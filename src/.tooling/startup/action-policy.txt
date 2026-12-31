@@ -68,7 +68,9 @@
     were not counted. Say so in the briefing with the reason, and fix the record file it names
 
 @ remote_sync | BEHIND|UNKNOWN
-  - remote_sync BEHIND -> run 'git fetch && git rebase --autostash @{u}' and re-read every startup file before briefing
+  - remote_sync BEHIND -> run 'python3 {root}/.tooling/lib/take_in.py' (fetch and merge: nothing is stashed or
+    rebased) and re-read every startup file before briefing; when it stops, the tree is as it was: say its last line
+    (the reason and the files) in the briefing
     (UNKNOWN -> say so in the briefing; do not claim the state is current)
 
 @ others: | .

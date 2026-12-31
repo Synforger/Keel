@@ -6,7 +6,7 @@
 #   bash .tooling/commit/check-conflict-markers.sh --staged | --tree
 #
 # exit 1 = 印が在る。 git が答えない時は、 --staged は理由を出して通し (= commit を全部止めない)、 --tree は 2 で止める。
-# rebase --autostash は戻しが衝突しても 0 で終わり、 印は書いた本人でないタブの作業木にも落ちる。
+# 退避 (stash) の戻しの衝突は、 命令が 0 で終わっても印を残し、 印は書いた本人でないタブの作業木にも落ちる。
 set -uo pipefail
 
 mode="${1:-}"

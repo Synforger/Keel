@@ -439,35 +439,19 @@ def first_message(config_dir: Path, session: str) -> str:
 def pull_agent() -> None:
     """エージェントを pull する。 止まっても起動は続ける (= 1 行で言う)。
 
-    網を待つ fetch と手元だけの rebase に分け、 fetch にだけ時間の上限を付ける。 github.com への ssh が
-    返らないと、 上限が無ければ Claude が立たないまま待ち続ける。 時間切れは ssh を含む process の組ごと止め、
-    rebase はしない (= 途中で切っても作業の木は前のまま)。
+    取り込みは `take_in.py` (= fetch の後に merge。 退避も rebase もしないので、 ほかのタブの書きかけは動かない)。
+    時間の上限は網を待つ fetch にだけ付ける。 github.com への ssh が返らないと、 上限が無ければ Claude が
+    立たないまま待ち続ける。 時間切れは ssh を含む process の組ごと止め、 merge はしない (= 作業の木は前のまま)。
     """
-    import signal  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
-    fetch = subprocess.Popen(["git", "-C", str(AGENT), "fetch", "--quiet"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+    from take_in import Left, take_in  # noqa: PLC0415
     try:
-        _, error = fetch.communicate(timeout=PULL_TIMEOUT_SECONDS)
+        take_in(AGENT, fetch_timeout_s=PULL_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
-        os.killpg(fetch.pid, signal.SIGKILL)
-        fetch.wait()
         say(f"{NAME} の pull が {PULL_TIMEOUT_SECONDS:g} 秒で返らないので諦めます (= 起動は続けます。 取り込みは次の起動か session の中で)")
-        return
-    if fetch.returncode != 0:
-        say(f"{NAME} の pull が止まりました (= 起動は続けます): {(error.strip().splitlines() or ['?'])[-1]}")
-        return
-    rebase = subprocess.run(["git", "-C", str(AGENT), "rebase", "--autostash", "--quiet", "@{upstream}"],
-                            capture_output=True, text=True, check=False)
-    if rebase.returncode != 0:
-        say(f"{NAME} の pull が止まりました (= 起動は続けます): {(rebase.stderr.strip().splitlines() or ['?'])[-1]}")
-        return
-    # 退避した手元の変更の戻しが衝突しても rebase は 0 で終わる
-    unmerged = subprocess.run(["git", "-C", str(AGENT), "diff", "--name-only", "--diff-filter=U"],
-                              capture_output=True, text=True, check=False).stdout.split("\n")
-    names = sorted({name for name in unmerged if name})
-    if names:
-        say(f"{NAME} の pull の戻しが衝突し、 衝突の印が付きました (= 起動は続けます): {', '.join(names)}")
+    except Left as left:
+        say(f"{NAME} の pull が止まりました (= 起動は続けます): {left}")
 
 
 def account_dir() -> Path:

@@ -39,6 +39,8 @@ new_agent() {
     rm -rf "${T}/agent" "${T}/bootstrapped"
     mkdir -p "${T}/agent/.tooling/distribute"
     cp "${UPDATE}" "${T}/agent/.tooling/distribute/"
+    mkdir -p "${T}/agent/.tooling/lib"
+    cp "$(dirname "${UPDATE}")/../lib/take_in.py" "${T}/agent/.tooling/lib/"
     tgit -C "${T}/agent" init -q
     tgit -C "${T}/agent" add -A
     tgit -C "${T}/agent" commit -q -m first
@@ -149,7 +151,7 @@ check "pull が止まったと言う" grep -qF "pull が止まりました" "${T
 check "打ち直しの数を言う" grep -qF "fetch が 5 回とも落ちました" "${T}/out"
 check "pull が止まれば番人の導入へ進まない" [ ! -e "${T}/bootstrapped" ]
 
-# --- 退避した手元の変更の戻しが衝突したら止まる (= git の rebase は 0 で終わる) -----------------------------
+# --- 取り込む file に書きかけが重なったら止まる (= 書きかけは動かさない) -----------------------------------
 new_agent
 rm -rf "${T}/agent.git" "${T}/agent.away" "${T}/other"
 printf 'base\n' > "${T}/agent/shared.txt"
@@ -164,10 +166,12 @@ tgit -C "${T}/other" commit -q -m theirs -- shared.txt
 tgit -C "${T}/other" push -q origin HEAD:master
 printf 'mine\n' > "${T}/agent/shared.txt"
 rm -f "${T}/bootstrapped"
-GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid update
-check "戻しが衝突したら exit 1" [ $? -eq 1 ]
-check "衝突した file の名前を言う" grep -qF "shared.txt" "${T}/out"
-check "戻しが衝突したら番人の導入へ進まない" [ ! -e "${T}/bootstrapped" ]
+update
+check "書きかけが重なったら exit 1" [ $? -eq 1 ]
+check "理由と file の名前を言う" grep -qF "take-in: merge-refused: shared.txt" "${T}/out"
+check "書きかけは動かさず、 退避もしない" \
+    eval '[ "$(cat "${T}/agent/shared.txt")" = mine ] && [ -z "$(tgit -C "${T}/agent" stash list)" ]'
+check "重なったら番人の導入へ進まない" [ ! -e "${T}/bootstrapped" ]
 
 echo "test-guard-update: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

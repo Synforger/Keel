@@ -4,7 +4,7 @@
 # 作った段が分かる branch と worktree はその段の締めだけに出る事、 持ち主でない段が作った物は作った段に出て持ち主の段では件数だけになる事、
 # 記録の無い物は持ち主の段に「作った段は不明」と添えて出る事、 引用・heredoc・道具の結果の中の文字だけの命令は数えない事、
 # 同じ名を別の時に作り直した物は後の段になる事、 `for` の繰り返し・改名・worktree の folder の名でも引ける事、 別のエージェントの session と
-# folder の無い段は数えない事、 PR は head の branch に付いて行く事、 段でない持ち主の repo はどの段にも出ない事を確かめる。
+# folder の無い段は数えない事、 固定費の記録に無い session はタブの控えから段を引く事、 PR は head の branch に付いて行く事、 段でない持ち主の repo はどの段にも出ない事を確かめる。
 # 使い方:
 #   bash .tooling/tests/test-branch-maker.sh
 set -uo pipefail
@@ -104,6 +104,11 @@ ran "${RECORDS}" sgone $((B - 3)) "git branch feature/gone-tier"
 # 作った後に同じ名を打った命令は、 作った命令でない
 git -C "${OWNED}" branch feature/later
 ran "${RECORDS}" sb $((B + 30)) "git branch feature/later"
+# 固定費の記録に行の無い session は、 client のタブの控えでタブを引き、 そのタブの段にする
+git -C "${OWNED}" branch feature/rolled
+ran "${RECORDS}" srolled $((B - 3)) "git branch feature/rolled"
+mkdir -p "${AGENT_PLATFORM_ROOT}/state/claude-pwa-client/data"
+printf '{"tab": "ses_sb", "path": "/x/srolled.jsonl"}\nnot json\n' > "${AGENT_PLATFORM_ROOT}/state/claude-pwa-client/data/tab_records.jsonl"
 # 段でない持ち主の repo に、 段 B が作った branch
 git -C "${OUTSIDE}" branch feature/outside
 ran "${RECORDS}" sb $((B - 3)) "git -C ${OUTSIDE} branch feature/outside"
@@ -120,12 +125,12 @@ for name in unrecorded quoted foreign gone-tier later; do
     expect "${name}: the owner lists it as made by an unknown tier" "${owner}" "owned \| branch \| feature/${name} \| [^"$'\n'"]*・作った段は不明"
     expect_not "${name}: another tier does not list it" "${maker}" "feature/${name}"
 done
-for name in again loop-one loop-two after; do
+for name in again loop-one loop-two after rolled; do
     expect "${name}: the tier that made it lists it" "${maker}" "owned \| branch \| feature/${name} "
     expect_not "${name}: the owner does not list it" "${owner}" "feature/${name} "
 done
-expect "the owner's count line names how many of other tiers it left out" "${owner}" 'leftovers: repo 1 本・branch 6・ほかの段の repo 1 本は数えない・ほかの段が作った 6 件は数えない'
-expect "the count line of the maker counts the repo it made something in" "${maker}" 'leftovers: repo 1 本・branch 5 / worktree 1・ほかの段の repo 1 本は数えない'
+expect "the owner's count line names how many of other tiers it left out" "${owner}" 'leftovers: repo 1 本・branch 6・ほかの段の repo 1 本は数えない・ほかの段が作った 7 件は数えない'
+expect "the count line of the maker counts the repo it made something in" "${maker}" 'leftovers: repo 1 本・branch 6 / worktree 1・ほかの段の repo 1 本は数えない'
 expect_not "a repo whose owner is no tier is listed for nobody" "${owner}${maker}" 'outside \|'
 
 # stash と書きかけは持ち主の段の物で、 作った段の注も付けない

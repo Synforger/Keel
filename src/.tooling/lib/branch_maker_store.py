@@ -1,4 +1,4 @@
-"""残り物の branch を作った段を、この機械の記録から読む: branch の reflog、会話の記録の Bash の呼び、session の段。
+"""残り物の branch を作った段を、この機械の記録から読む: branch の reflog、会話の記録の Bash の呼び、session とタブの段。
 
 読むだけで何も書かない。呼ぶのは work/plan_run.py。判定は lib/branch_maker.py。試験 = tests/test-branch-maker.sh。
 会話の記録は大きいので、書き始めから最後の書き込みまでの間に branch の生まれを含む file だけを全部読み、Bash の呼びの行のうち、
@@ -24,6 +24,8 @@ from repo_leftovers import DEFAULT_OWNER, MAIN_BRANCHES
 BASH_MARK = b'"Bash"'
 #: 作る命令の行が持つ語
 CREATING_MARKS = (b"worktree add", b"switch -", b"checkout -", b"branch ")
+#: client がタブごとの会話の記録を 1 行ずつ残す控え (器の根から)。行は {"tab", "path"}
+TAB_RECORDS_PARTS = ("state", "claude-pwa-client", "data", "tab_records.jsonl")
 TIMESTAMP = re.compile(rb'"timestamp":\s*"([^"]+)"')
 #: 記録の書き始めの時刻を探す頭の長さ。時刻を持たない行が先に並ぶ記録でも届く長さで、届かなければ全部を読む
 HEAD_BYTES = 65_536
@@ -39,15 +41,34 @@ def load_makers(repos: list[str], agent_root: str) -> dict[str, dict[str, str]]:
     if not births:
         return makers
     creations = _creations(sorted(birth.born for birth in births.values()), Path(agent_root))
-    # session → タブの段の表は usage_records が持つ
-    tabs = usage_records._tab_table()
+    tiers = _session_tiers()
     for (repo, branch), birth in births.items():
         for session in branch_maker.maker_sessions(birth, creations):
-            tier = tabs.get(session, {}).get("tier")
+            tier = tiers.get(session)
             if tier and (tier == DEFAULT_OWNER or os.path.isdir(os.path.join(agent_root, tier))):
                 makers[repo][branch] = tier
                 break
     return makers
+
+
+def _session_tiers() -> dict[str, str]:
+    """session → 段。
+
+    固定費の記録と今の結び付きに無い session (会話を入れ替えた後の物に起きる) は、client の控えでタブを引き、そのタブの段にする。
+    """
+    # 固定費の記録と client の一覧から作る session の表は usage_records が持つ
+    table = usage_records._tab_table()
+    tiers = {session: entry["tier"] for session, entry in table.items() if entry.get("tier")}
+    tab_tiers = {entry["tab"]: entry["tier"] for entry in table.values() if entry.get("tab") and entry.get("tier")}
+    for line in _text(os.path.join(usage_records.platform_root(), *TAB_RECORDS_PARTS)).splitlines():
+        try:
+            row = json.loads(line)
+            session, tab = os.path.basename(row["path"]).removesuffix(".jsonl"), row["tab"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if session not in tiers and tab in tab_tiers:
+            tiers[session] = tab_tiers[tab]
+    return tiers
 
 
 def _births(repo: str) -> dict[str, branch_maker.Birth]:

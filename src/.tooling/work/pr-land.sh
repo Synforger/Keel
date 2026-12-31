@@ -38,8 +38,9 @@
 #      `Expectation-change: <どこで決まったか、 または元の期待が誤りだった訳>` の行が無ければ止まる (= 判定は lib/expectation_change.py)。
 #      差分を読めない時も、 その行が無ければ止まる
 #   2. merge して、 PR の状態が MERGED になったのを読んで確かめる。 なっていなければ、 gh が最後に出した 1 行を
-#      添えて止まる。 GraphQL の口が「Merge already in progress」 と答えた時は、 GitHub の側に処理中の merge が
-#      残っていて同じ口では通らないので、 REST の口へ PR の先頭の sha を付けて 1 回だけ頼み直す。
+#      添えて止まる。 merge は REST の口へ PR の先頭の sha を付けて 1 回だけ頼む (= `gh pr merge` は頼む前に PR を読み直すので、
+#      緑の後の待ちが伸びる。 GitHub の側に処理中の merge が残っている時に「Merge already in progress」 と断られるのも、 その口だけ)。
+#      `--author-email` の時だけは、 REST の口が author を受けないので `gh pr merge` で頼む。
 #      確かめたら `pr-land: #<n> merged into <base> (<7 桁>)` を言い、 次の順で進む (= 取り込みを本番へ早く入れるため、 起こしを一番先に打つ。
 #      起こしは branch の掃除と merge の記録の結果を使わないので、 それらは起こしの後。 起こしに要る repo の名前は検査を待つ前に読んである)
 #      (a) merge した repo が器の道具 (= 器の設定の道具のうち、 `url` の末尾の repo の名前が merge した repo と同じ物で、
@@ -78,7 +79,7 @@
 # bash は関数を読み切ってから走らせる。 `main` の外に手を足すと、 そこは書き換わった後の中身で走る
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
-# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 180 秒は 5 秒、 その後は 30 秒、 gh が読めなかった後は 60 秒。 検査が全部通って run の片付けだけが残る間は、 最初の 4 回だけ 1 秒。
+# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 180 秒は 3 秒、 その後は 35 秒、 gh が読めなかった後は 60 秒。 検査が全部通って run の片付けだけが残る間は、 最初の 4 回だけ 1 秒。
 #   API の上限は口座ごとに 1 時間 5,000 回で全部のタブが分け合うので、 1 本が 1 時間に呼ぶ回数を 300 以下に保つ)
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
@@ -119,8 +120,8 @@ fi
 TIMEOUT="${PR_LAND_TIMEOUT:-900}"
 # 見に行く間隔の秒 (= 待ちの最初の EARLY_SEC の間・その後・gh が読めなかった後)。 検査は 60〜140 秒で終わる物が多いので、 その間は短く見る
 EARLY_SEC=180
-EARLY_INTERVAL=5
-LATE_INTERVAL=30
+EARLY_INTERVAL=3
+LATE_INTERVAL=35
 UNREAD_INTERVAL=60
 pause_sec() {   # pause_sec <これまで待った秒> <今の読み>
     if [ -n "${PR_LAND_INTERVAL:-}" ]; then echo "${PR_LAND_INTERVAL}"
@@ -396,21 +397,18 @@ read_state() {
 [ -n "${now}" ] || now="$(head_now)"     # 検査を待たずに来た時と、 緑の後に読めなかった時
 [ "${now}" = "${pinned}" ] || stop "the head of #${pr} moved from ${pinned:0:7} to ${now:0:7} during the wait (not merged).
   Run pr-land again to await the checks of the new head"
-merge_args=(pr merge "${pr}" "${how}")
-[ "${keep}" -eq 1 ] || merge_args+=(--delete-branch)
-merge_args+=(--match-head-commit "${pinned}")
-rest_args=(-f merge_method="${how#--}" -f sha="${pinned}")
-if [ -n "${subject}" ]; then merge_args+=(--subject "${subject}"); rest_args+=(-f commit_title="${subject}"); fi
-if [ -n "${body_file}" ]; then merge_args+=(--body-file "${body_file}"); rest_args+=(-F commit_message="@${body_file}"); fi
-[ -n "${author}" ] && merge_args+=(--author-email "${author}")
+# 元の branch は、 どちらの口でも merge の後に remove_merged_branch が消す
+if [ -n "${author}" ]; then   # REST の merge は author を決められない
+    merge_args=(pr merge "${pr}" "${how}" --match-head-commit "${pinned}" --author-email "${author}")
+    [ -n "${subject}" ] && merge_args+=(--subject "${subject}")
+    [ -n "${body_file}" ] && merge_args+=(--body-file "${body_file}")
+else
+    merge_args=(api -X PUT "repos/{owner}/{repo}/pulls/${pr}/merge" -f merge_method="${how#--}" -f sha="${pinned}")
+    [ -n "${subject}" ] && merge_args+=(-f commit_title="${subject}")
+    [ -n "${body_file}" ] && merge_args+=(-F commit_message="@${body_file}")
+fi
 merge_err="$("${GH[@]}" "${merge_args[@]}" 2>&1 >/dev/null)"
 read_state
-if [ "${state:-}" != "MERGED" ] && [[ "${merge_err}" == *"Merge already in progress"* ]] && [ -z "${author}" ]; then   # REST の merge は author を決められない
-    echo "pr-land: GitHub answered 'Merge already in progress' on #${pr}; asking again through the REST merge with the head ${pinned:0:7}"
-    rest_err="$("${GH[@]}" api -X PUT "repos/{owner}/{repo}/pulls/${pr}/merge" "${rest_args[@]}" 2>&1 >/dev/null)"
-    merge_err="${rest_err:-${merge_err}}"
-    read_state
-fi
 if [ "${state:-}" != "MERGED" ]; then
     said="$(last_error_line "${merge_err}")"
     reason="a conflict, or a rule of the branch"

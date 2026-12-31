@@ -369,6 +369,7 @@ distribute/guard-update.sh             | tests/test-guard-update.sh         | �
 # --- 作業中に手で呼ぶ ---
 work/pr-land.sh                        | tests/test-pr-land.sh              | 検査が通るまで merge せず、 検査を待った先頭だけを merge し、 merge されるまで tag を打たない
 work/pr-land.sh                        | tests/test-pr-land.sh              | 検査を待つ間に台本の file が同じ実体のまま書き換わっても、 始めた時の中身で merge まで終わる
+work/pr-land.sh                        | tests/test-pr-land.sh              | merge は REST の口へ、 頼んだ仕方と待った先頭の sha を付けて 1 回だけ頼み (= author を決める時だけ `gh pr merge`)、 断られたらその理由の 1 行を添えて止まり、 頼み直さない
 work/pr-land.sh                        | tests/test-pr-land-checks.sh       | 検査を読めない token では「検査なし」 として待たずに、 理由つきで止まる
 work/pr-land.sh                        | tests/test-pr-land-checks.sh       | 既定の間隔では、 検査か run を 1 時間待っても gh を呼ぶのは 300 回以下で、 最初の 3 分は 5 秒以下の間隔で見る。 gh が検査を読めなかった時 (= API の上限など) は「検査なし」 と読まず、 読めなかったと言って訊き直し、 上限まで読めなければそう言って止まる
 work/pr-land.sh                        | tests/test-pr-land.sh              | 載っているのが飛ばした検査だけの間は、 走る検査がまだ登録されていないと読んで待ち、 上限までそのままなら merge せずに止まる。 先頭の run の読みが落ちた回は「走っている物は無い」 と読まない。 merge の後の run が打ち切られただけの時は「通らなかった」 と言わず、 読めない時は「run が来ない」 と言わない

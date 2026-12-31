@@ -178,7 +178,10 @@ echo "${line}"
 CLOCK
 chmod +x "${WORK}/fake-clock"
 land() { AGENT_TIER=tiers/P0 PR_LAND_CLOCK="${WORK}/fake-clock" PR_LAND_KICK="${WORK}/fake-kick" PR_LAND_PEER_KICK="${WORK}/fake-peer-kick" PR_LAND_GH="${WORK}/gh" PR_LAND_INTERVAL=0 PR_LAND_TIMEOUT="${TIMEOUT:-30}" bash "${LAND}" "$@" 2>&1; }
-merged() { grep -c "^pr merge" "${FAKE_GH}/calls"; }
+# merge の頼みは REST の口。 author を決める時だけ gh pr merge
+MERGE_CALL='^(pr merge|api -X PUT [^ ]*/merge) '
+merged() { grep -cE "${MERGE_CALL}" "${FAKE_GH}/calls"; }
+before_merge() { awk -v call="${MERGE_CALL}" '$0 ~ call { exit } { print }' "${FAKE_GH}/calls"; }
 PASS='[{"bucket":"pass","name":"gates"}]'
 PENDING='[{"bucket":"pending","name":"gates"}]'
 
@@ -187,21 +190,21 @@ scene matrix yes "${PASS}" "${PASS}" "${PASS}"
 printf '%s\n' 1 1 0 > "${FAKE_GH}/runs"
 out="$(land 7)"; code=$?
 check "載った検査が通っても、 run が終わるまで待ってから merge する (exit ${code}): ${out}" \
-    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^run list')" = 3 ]; echo $?)"
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(before_merge | grep -c '^run list')" = 3 ]; echo $?)"
 
 # --- 先頭の run の読みが落ちた (= API の上限): 「走っている物は無い」 と読まずに訊き直す ---
 scene runs-unread yes "${PASS}"
 printf '%s\n' unread 1 0 > "${FAKE_GH}/runs"
 out="$(land 7)"; code=$?
 check "run の読みが落ちた回は通ったと読まず、 読めてから merge する (exit ${code}): ${out}" \
-    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^run list')" = 3 ]; echo $?)"
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(before_merge | grep -c '^run list')" = 3 ]; echo $?)"
 
 # --- 載っているのが飛ばした検査だけ: まだ登録されていないと読んで待つ ---
 SKIPPED='[{"bucket":"skipping","name":"gates"}]'
 scene skipped-first yes "${SKIPPED}" "${SKIPPED}" '[{"bucket":"skipping","name":"gates"},{"bucket":"pass","name":"gates (1/2)"}]'
 out="$(land 7)"; code=$?
 check "飛ばした検査だけの間は待ち、 通った検査が載ってから merge する (exit ${code}): ${out}" \
-    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^pr checks')" = 3 ]; echo $?)"
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(before_merge | grep -c '^pr checks')" = 3 ]; echo $?)"
 scene skipped-only yes "${SKIPPED}"
 out="$(TIMEOUT=2 land 7)"; code=$?
 check "飛ばした検査だけのまま上限に達したら merge せず、 そう言う (exit ${code}): ${out}" \
@@ -214,7 +217,7 @@ printf 'on: workflow_dispatch\n' > "${FAKE_GH}/wf/ci.yml"; printf '%s\n' .github
 out="$(land 7)"; code=$?
 check "検査が後から登録されても、 通るまで待ってから merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ]; echo $?)"
 check "検査がまだ無い時に workflow を 1 回だけ数え、 本文を読めない workflow は検査を作ると数えて待つ" "$([ "$(grep -c '^api repos/{owner}/{repo}/contents/.github/workflows ' "${FAKE_GH}/calls")" = 1 ] && grep -q '^api repos/{owner}/{repo}/contents/.github/workflows/gone.yml ' "${FAKE_GH}/calls"; echo $?)"
-check "merge の前に検査を 4 回見ている" "$([ "$(sed '/^pr merge/,$d' "${FAKE_GH}/calls" | grep -c '^pr checks')" = 4 ] && [ "$(grep -m1 '^pr merge' "${FAKE_GH}/calls")" = "pr merge 7 --squash --delete-branch --match-head-commit ${OLD}" ]; echo $?)"
+check "merge の前に検査を 4 回見ている" "$([ "$(before_merge | grep -c '^pr checks')" = 4 ] && [ "$(grep -m1 -E "${MERGE_CALL}" "${FAKE_GH}/calls")" = "api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=squash -f sha=${OLD}" ]; echo $?)"
 check "着地した PR と commit を言う" "$([[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
 landed="$(tail -n 1 "${RECORDS}/pr-land.jsonl" 2>/dev/null)"
 check "merge したら待った秒と先頭から merge までの秒と打った階層を 1 行書く: ${landed}" "$(python3 -c '
@@ -302,7 +305,7 @@ check "時計を差し替えなければ本当の秒で測る (exit ${code}): ${
 # --- --author-email: merge の頼みにそのまま渡し、 値が無ければ usage で止まる ---
 scene author yes "${PASS}"
 out="$(land 7 --author-email 1+a@users.noreply.github.com)"; code=$?
-check "--author-email を gh pr merge へ渡す (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && grep -qxF "pr merge 7 --squash --delete-branch --match-head-commit ${OLD} --author-email 1+a@users.noreply.github.com" "${FAKE_GH}/calls"; echo $?)"
+check "--author-email を gh pr merge へ渡す (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && grep -qxF "pr merge 7 --squash --match-head-commit ${OLD} --author-email 1+a@users.noreply.github.com" "${FAKE_GH}/calls"; echo $?)"
 check "先頭に検査が載っていれば、 workflow を読まずに待って merge する" "$(! grep -q '^api repos/{owner}/{repo}/contents/' "${FAKE_GH}/calls"; echo $?)"
 out="$(land 7 --author-email)"; code=$?
 check "--author-email に値が無ければ usage で止まる (exit ${code})" "$([ "${code}" -eq 2 ]; echo $?)"
@@ -351,7 +354,7 @@ check "merge の記録は名指した repo の名前で書く" "$([ "$(tail -n 1
 check "元の branch は API で消し、 今いる folder の origin には触らない" "$(grep -q '^api -X DELETE repos/{owner}/{repo}/git/refs/heads/topic' "${FAKE_GH}/calls" && [ -n "$(git ls-remote --heads origin topic)" ] && [[ "${out}" == *"removed the merged branch topic from origin"* ]]; echo $?)"
 scene named-url yes "${PASS}"
 out="$(land https://github.com/acme/guard/pull/7)"; code=$?
-check "PR の URL でも名指せる: repo と番号を URL から読む (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && grep -q '^pr merge 7 ' "${FAKE_GH}/calls" && [ "$(sort -u "${FAKE_GH}/repos")" = acme/guard ]; echo $?)"
+check "PR の URL でも名指せる: repo と番号を URL から読む (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && grep -q '^api -X PUT repos/{owner}/{repo}/pulls/7/merge ' "${FAKE_GH}/calls" && [ "$(sort -u "${FAKE_GH}/repos")" = acme/guard ]; echo $?)"
 scene named-tag yes "${PASS}"
 out="$(land 7 --repo acme/guard --tag v1.0.0)"; code=$?
 check "名指した repo には --tag を使えない (= tag は今いる folder の clone に打つ。 exit ${code})" "$([ "${code}" -eq 2 ] && [ "$(merged)" = 0 ] && [ -z "$(git tag -l v1.0.0)" ]; echo $?)"
@@ -395,33 +398,20 @@ scene conflict no "${PASS}"
 out="$(land 7 --merge --tag v1.0.0)"; code=$?
 check "merge されなかったら止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == *"#7 is OPEN after the merge was asked for"* ]]; echo $?)"
 check "merge されなかったら tag を打たない (= 手元にも origin にも無い)" "$([ -z "$(git tag -l v1.0.0)" ] && [ -z "$(git ls-remote --tags origin v1.0.0)" ]; echo $?)"
-check "頼んだ merge の仕方で打っている" "$(grep -q '^pr merge 7 --merge --delete-branch' "${FAKE_GH}/calls"; echo $?)"
+check "頼んだ merge の仕方で打っている" "$(grep -q '^api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=merge ' "${FAKE_GH}/calls"; echo $?)"
 
 check "gh が何も言わずに通らなかった時は、 衝突か branch の決まりと言う" "$([[ "${out}" == *"(a conflict, or a rule of the branch)"* ]]; echo $?)"
 
-# --- merge が通らず gh が理由を言った: その 1 行を添えて止まり、 REST へは回らない ---
+# --- merge が通らず GitHub が理由を言った: その 1 行を添えて止まり、 頼み直さない ---
 scene refused yes "${PASS}"
-printf '%s\n' "direnv: loading ~/x/.envrc" "X Pull request #7 is not mergeable: the base branch policy prohibits the merge." > "${FAKE_GH}/merge.err"
+printf '%s\n' "direnv: loading ~/x/.envrc" "gh: Head branch was modified. Review and try the merge again. (HTTP 409)" > "${FAKE_GH}/rest.err"
 out="$(land 7 --tag v2.0.0)"; code=$?
-check "gh の言った理由を添えて止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == *"#7 is OPEN after the merge was asked for (gh: X Pull request #7 is not mergeable: the base branch policy prohibits the merge.)"* ]] && [[ "${out}" != *"direnv"* ]]; echo $?)"
-check "ほかの理由では REST の口へ回らず、 tag も打たない" "$(! grep -q '^api -X' "${FAKE_GH}/calls" && [ -z "$(git tag -l v2.0.0)" ]; echo $?)"
-
-# --- GitHub の側に処理中の merge が残っている: REST の口へ先頭の sha を付けて 1 回だけ頼み直す ---
-scene in-progress yes "${PASS}"
-echo "GraphQL: Merge already in progress (mergePullRequest)" > "${FAKE_GH}/merge.err"
-out="$(land 7)"; code=$?
-check "Merge already in progress なら REST の口で着地する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [[ "${out}" == *"asking again through the REST merge with the head ${OLD:0:7}"* ]] && [[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
-check "REST の口へは頼んだ仕方と PR の先頭の sha を付けて 1 回だけ打つ" "$([ "$(grep -c '^api -X' "${FAKE_GH}/calls")" = 1 ] && grep -qxF "api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=squash -f sha=${OLD}" "${FAKE_GH}/calls"; echo $?)"
-check "REST の口で着地しても、 残った元の branch を消す" "$([ -z "$(git ls-remote --heads origin topic)" ]; echo $?)"
-scene in-progress-merge yes "${PASS}"
-echo "GraphQL: Merge already in progress (mergePullRequest)" > "${FAKE_GH}/merge.err"
-land 7 --merge >/dev/null
-check "--merge なら REST の口にも merge で頼む" "$(grep -q '^api -X PUT .* -f merge_method=merge ' "${FAKE_GH}/calls"; echo $?)"
-scene in-progress-refused yes "${PASS}"
-echo "GraphQL: Merge already in progress (mergePullRequest)" > "${FAKE_GH}/merge.err"
-echo "gh: Head branch was modified. Review and try the merge again. (HTTP 409)" > "${FAKE_GH}/rest.err"
-out="$(land 7 --tag v3.0.0)"; code=$?
-check "REST の口も断ったら、 その 1 行を添えて止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == *"(gh: Head branch was modified. Review and try the merge again. (HTTP 409))"* ]] && [ -z "$(git tag -l v3.0.0)" ]; echo $?)"
+check "GitHub の言った理由を添えて止まる (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == *"#7 is OPEN after the merge was asked for (gh: Head branch was modified. Review and try the merge again. (HTTP 409))"* ]] && [[ "${out}" != *"direnv"* ]]; echo $?)"
+check "断られたら頼み直さず、 tag も打たない" "$([ "$(merged)" = 1 ] && [ -z "$(git tag -l v2.0.0)" ]; echo $?)"
+scene refused-author yes "${PASS}"
+echo "X Pull request #7 is not mergeable: the base branch policy prohibits the merge." > "${FAKE_GH}/merge.err"
+out="$(land 7 --author-email 1+a@users.noreply.github.com)"; code=$?
+check "author を決めた merge が断られても、 author の無い口へは回らない (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"(gh: X Pull request #7 is not mergeable: the base branch policy prohibits the merge.)"* ]]; echo $?)"
 
 # --- 着地して tag: merge の commit に付く (= 手元の古い main ではない) ---
 scene tagged yes "${PASS}"
@@ -435,7 +425,6 @@ check "着地したら、 origin に残っていた元の branch を消す" "$([
 # --- 元の branch: 残す指定 / PR の後に動いていたら触らない / merge されなかったら触らない ---
 scene keep yes "${PASS}"
 land 7 --keep-branch >/dev/null
-check "--keep-branch では branch を消す指定を付けない" "$(grep -qxF "pr merge 7 --squash --match-head-commit ${OLD}" "${FAKE_GH}/calls"; echo $?)"
 check "--keep-branch では origin の branch も残す" "$([ -n "$(git ls-remote --heads origin topic)" ]; echo $?)"
 HEAD_AT="${MERGE}" scene moved yes "${PASS}"
 out="$(land 7)"; code=$?
@@ -460,11 +449,10 @@ check "the named head is merged (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] &
 printf '%s\n' "the body" > "${WORK}/body.md"
 scene text yes "${PASS}"
 land 7 --subject "fix: a title" --body-file "${WORK}/body.md" >/dev/null
-check "gh pr merge gets the subject and the body file" "$(grep -qxF "pr merge 7 --squash --delete-branch --match-head-commit ${OLD} --subject fix: a title --body-file ${WORK}/body.md" "${FAKE_GH}/calls"; echo $?)"
-scene text-rest yes "${PASS}"
-echo "GraphQL: Merge already in progress (mergePullRequest)" > "${FAKE_GH}/merge.err"
-land 7 --subject "fix: a title" --body-file "${WORK}/body.md" >/dev/null
-check "the REST merge gets the same text and head" "$(grep -qxF "api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=squash -f sha=${OLD} -f commit_title=fix: a title -F commit_message=@${WORK}/body.md" "${FAKE_GH}/calls"; echo $?)"
+check "the merge gets the subject, the body file and the head" "$(grep -qxF "api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=squash -f sha=${OLD} -f commit_title=fix: a title -F commit_message=@${WORK}/body.md" "${FAKE_GH}/calls"; echo $?)"
+scene text-author yes "${PASS}"
+land 7 --subject "fix: a title" --body-file "${WORK}/body.md" --author-email 1+a@users.noreply.github.com >/dev/null
+check "gh pr merge gets the same text" "$(grep -qxF "pr merge 7 --squash --match-head-commit ${OLD} --author-email 1+a@users.noreply.github.com --subject fix: a title --body-file ${WORK}/body.md" "${FAKE_GH}/calls"; echo $?)"
 
 # --- workflow は在るが、 base への pull_request で走る物が無い (= 全部 workflow_dispatch だけ) ---
 dispatch_only() {   # dispatch_only: 場面の wf/ を、 3 つの書き方の workflow_dispatch だけの 6 本にする

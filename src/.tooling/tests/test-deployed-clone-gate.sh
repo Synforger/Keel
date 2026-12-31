@@ -396,6 +396,75 @@ echo $(D=@C); git -C "$D" pull
 bash -c 'D=@C'; git -C "$D" pull
 EOF
 
+# --- 向け先・括弧・通す一覧 (merge-tree と origin の跡の update-ref) --------------------------------------------------------------
+# 向け先の語は副命令の引数に数えず、 引用符の中の `<`・`>` は字のまま読む。 括弧の中の `cd` と代入は括弧の外へ効かない
+while IFS= read -r command; do
+    stop_count=$((stop_count + 1))
+    check "止める (向け先・括弧・一覧の外, cwd = clone): ${command}" stops "$(placed "${command}")" "${CLONE}"
+done <<'EOF'
+git branch topic 2>/dev/null
+git branch topic > /tmp/x
+git tag v1 >> /tmp/x 2>&1
+git pull 2>&1
+2>/dev/null git pull
+git config user.email '<a@example.invalid>'
+git config user.name ">x"
+git log > "$(git pull)"
+(git pull)
+( git status; git pull )
+(cd @C && git pull)
+(cd @O && true); git pull
+D=@C; (D=@O; true); git -C "$D" pull
+cd @C && (cd @O) && git pull
+(git log) && git pull
+arr=($(git pull))
+echo $((1 + 2)); git pull
+f() { git log; }; git pull
+git update-ref refs/remotes/origin/x abc1234
+git update-ref -d refs/heads/topic 2>/dev/null
+git update-ref -d refs/tags/v1
+git update-ref -d refs/gate/x
+git update-ref -d refs/remotes/origin/x abc1234 extra
+git update-ref --no-deref -d refs/remotes/origin/x
+git update-ref -d --stdin
+git update-ref --stdin < /tmp/x
+git update-ref -d "$ref"
+EOF
+while IFS= read -r command; do
+    pass_count=$((pass_count + 1))
+    check "通す (向け先・括弧・一覧, cwd = clone): ${command}" passes "$(placed "${command}")" "${CLONE}"
+done <<'EOF'
+git branch --show-current 2>/dev/null
+git tag 2>/dev/null
+git branch -a > /tmp/x
+git branch -a >>/tmp/x 2>&1
+git branch -a &>/tmp/x
+git tag -l > "/tmp/a b"
+git stash list >&2
+git remote -v 2>&1 | head -3
+(git log)
+( git log )
+(git status) && echo ok
+(cd @C && git status)
+(cd @C && git branch --show-current 2>/dev/null) | head -1
+(cd @O) && git -C . log
+git merge-tree --write-tree origin/develop HEAD
+git update-ref -d refs/remotes/origin/pr-1
+git update-ref -d refs/remotes/origin/pr-1 abc1234
+git update-ref -d "refs/remotes/origin/$name" 2>/dev/null
+EOF
+while IFS= read -r command; do
+    cd_pass "$(placed "${command}")"
+done <<'EOF'
+(cd @C) && git pull
+(cd @C); git commit -m x
+(cd @C && git log); git pull
+D=@O; (D=@C; git log); git -C "$D" pull
+(export D=@C); git -C "$D" pull
+x=$( (cd @C && git log) ); git pull
+D=@C; D=(a b); git -C "$D" pull
+EOF
+
 # --- 通る例: clone の外 (兄弟の worktree・ほかの folder) --------------------------------------------------------------------
 passing "cwd が兄弟の worktree の中で git pull" "git pull" "${CLONE}.worktrees/a"
 passing "cwd が兄弟の worktree の下で git checkout" "git checkout topic" "${CLONE}.worktrees/a/src"

@@ -6,13 +6,16 @@ git の呼びごとに作業の folder を 3 つの道で決める: hook の pay
 clone の根そのものか下だけが「中」で、 `<clone>.worktrees/` などの兄弟は外。 中の git の呼びのうち、 副命令が許す一覧に無い物だけを止める。
 許す一覧は、 読むだけの物と、 本線の checkout を変えない物 (`fetch`・`worktree add`・`stash list` など)。 一覧に無い副命令 (別名を含む) は止める側。
 path の正規化は `canonical` で差し替えられる (= 既定は symlink を解く `os.path.realpath`)。 `$` が残って解けない path は、 読めないので通す (= fail-open)。
+同じ命令の中で先に置いた `NAME=<値>` (`export`・`local` などの形も) は、 後ろの `$NAME`・`${NAME}` に埋めてから判定する (= 置き直した値は後ろだけに効く)。
+置き換え・関数の引数・`read`・`for` が入れる値は命令の字から解けないので、 その変数の path は通す。 `$PWD` は追っている作業の folder。
 止めるのは Claude の hook を通る命令だけで、 器の自動の更新 (`platform update`) は launchd から動き hook を通らないので、 見分けは要らない。 試験 = tests/test-deployed-clone-gate.sh
 """
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from process_name import MARKER, extract_substitutions, inner_script, resolve
+from process_name import MARKER, SKIPPED_HEADS, extract_substitutions, inner_script, resolve
 from shell_segments import pipelines, without_text
 
 GIT = "git"
@@ -25,6 +28,22 @@ GIT_DIR_OPTION = "--git-dir"
 WORK_TREE_OPTION = "--work-tree"
 GIT_DIR_VARIABLE = "GIT_DIR="
 WORK_TREE_VARIABLE = "GIT_WORK_TREE="
+VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))", re.ASCII)
+VARIABLE_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
+#: 代入の語 (= 名前・`+=` の `+`・値)
+ASSIGNED = re.compile(r"([A-Za-z_]\w*)(\+?)=(.*)", re.ASCII | re.DOTALL)
+#: 向け先の語 (= 後ろが空なら、 次の語が向け先の file)
+REDIRECTION = re.compile(r"(?:\d*|&)(?:>>?|<{1,3})&?(.*)", re.DOTALL)
+#: 後ろの `NAME=値` が shell の変数になる命令
+DECLARERS = frozenset({"export", "local", "declare", "typeset", "readonly"})
+#: 値の無い `NAME` が、 空の変数を新しく作る命令
+EMPTY_DECLARERS = frozenset({"local", "declare", "typeset"})
+#: 後ろの名前の変数へ、 命令の字に無い値を入れる (か消す) 命令
+NAME_TAKERS = frozenset({"read", "unset", "getopts", "mapfile", "readarray"})
+#: 次の語の名前の変数を回す命令
+LOOPS = frozenset({"for", "select"})
+#: 命令の中で置いた変数の表 (= 値が命令から解けない変数は None)
+Variables = dict[str, str | None]
 #: 引数によらず許す副命令 (= 読むだけの物と、 本線の checkout を変えない `fetch`)
 READ_SUBCOMMANDS = frozenset({
     "fetch", "show", "log", "diff", "status", "rev-parse", "ls-files", "ls-tree", "cat-file", "grep", "blame",
@@ -42,18 +61,19 @@ CONFIG_WRITE_OPTIONS = frozenset({"--add", "--unset", "--unset-all", "--replace-
 CONFIG_WRITE_WORDS = frozenset({"set", "unset", "edit", "rename-section", "remove-section"})
 #: `git branch` の読む旗 (= 一覧と今の枝の名前だけを出す)
 BRANCH_OPTIONS = frozenset({
-    "-a", "--all", "-r", "--remotes", "-l", "--list", "--show-current", "-v", "-vv", "--verbose", "--contains", "--no-contains",
+    "-a", "--all", "-r", "--remotes", "-l", "--list", "--show-current", "-v", "--verbose", "--contains", "--no-contains",
     "--merged", "--no-merged", "--points-at", "--column", "--no-column", "--color", "--no-color", "--omit-empty", "-i",
     "--ignore-case", "--sort", "--format", "--abbrev", "--no-abbrev",
 })
-BRANCH_SHORT_LETTERS = frozenset("arlvi")
-#: 手元の枝を消す旗 (= 取り出している code は変わらない。 今取り出している枝は git が自分で断る)
-BRANCH_DELETE_OPTIONS = frozenset({"-d", "-D", "--delete", "-f", "--force"})
+#: 手元の枝と origin の跡 (= `-r`) を消す旗 (= 取り出している code は変わらない。 今取り出している枝は git が自分で断る)
+BRANCH_DELETE_OPTIONS = frozenset({"-d", "-D", "--delete", "-f", "--force", "-r", "--remotes"})
 BRANCH_DELETE_MODES = frozenset({"-d", "-D", "--delete"})
 #: この旗が在る時だけ、 `git branch` の引数の語は枝を作る名前でなく絞りの語
 BRANCH_LIST_MODES = frozenset({"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"})
 #: この旗が在る時だけ、 `git tag` の引数の語は作る版の名前でなく絞りの語
 TAG_LIST_MODES = frozenset({"-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"})
+#: 版の名前を消す旗 (= 取り出している code は変わらない)
+TAG_DELETE_OPTIONS = frozenset({"-d", "--delete"})
 #: `git tag` の読む旗 (= 版の一覧だけを出す)
 TAG_OPTIONS = TAG_LIST_MODES | {
     "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "--omit-empty", "-i", "--ignore-case",
@@ -78,41 +98,118 @@ def judge(command: str, cwd: str, clones: list[str], canonical: Callable[[str], 
     if not clones:
         return None
     roots = [(clone, canonical(clone)) for clone in clones]
-    found, _ = _scan(command, cwd, roots, canonical, 0)
+    found, _ = _scan(command, cwd, {}, roots, canonical, 0)
     return found
 
 
-def _scan(text: str, cwd: str | None, roots: list[tuple[str, str]], canonical: Callable[[str], str], depth: int) -> tuple[Stopped | None, str | None]:
+def _scan(text: str, cwd: str | None, variables: Variables, roots: list[tuple[str, str]], canonical: Callable[[str], str], depth: int) -> tuple[Stopped | None, str | None]:
     """命令の文字列を読み、 止める形と、 読み終えた後の作業の folder (= 解けない時は None) を返す。"""
     if depth > MAX_DEPTH:
         return None, cwd
     outer, bodies = extract_substitutions(without_text(text))
-    return _scan_script(outer, bodies, cwd, roots, canonical, depth)
+    return _scan_script(outer, bodies, cwd, variables, roots, canonical, depth)
 
 
-def _scan_script(outer: str, bodies: list[str], cwd: str | None, roots: list[tuple[str, str]], canonical: Callable[[str], str], depth: int) -> tuple[Stopped | None, str | None]:
-    """置き換えを印にした 1 つの命令の並びを、 段の順に読む (= `cd` で作業の folder が進む)。"""
+def _scan_script(outer: str, bodies: list[str], cwd: str | None, variables: Variables, roots: list[tuple[str, str]], canonical: Callable[[str], str], depth: int) -> tuple[Stopped | None, str | None]:
+    """置き換えを印にした 1 つの命令の並びを、 段の順に読む (= `cd` で作業の folder が、 代入で変数の表が進む)。
+
+    置き換えと `sh -c` の中の代入は外へ残らないので表の写しを渡し、 `eval` は同じ表を渡す。
+    """
     for pipeline in pipelines(outer):
         for stage in pipeline:
             name, args, _ = resolve(stage)
             for body in _marker_bodies(stage, bodies):
-                found, _ = _scan_script(body, bodies, cwd, roots, canonical, depth + 1)
+                found, _ = _scan_script(body, bodies, cwd, dict(variables), roots, canonical, depth + 1)
                 if found:
                     return found, cwd
             script = inner_script(name, args)
             if script:
-                found, _ = _scan(script, cwd, roots, canonical, depth + 1)
+                found, _ = _scan(script, cwd, variables if name == "eval" else dict(variables), roots, canonical, depth + 1)
                 if found:
                     return found, cwd
             if name in CD_COMMANDS:
-                cwd = _after_cd(args, cwd)
+                cwd = _after_cd([_filled(word, variables, cwd) for word in args], cwd)
             elif name == "popd":
                 cwd = None
             elif name == GIT:
-                found = _judge_git(stage, args, cwd, roots, canonical)
+                filled_stage = [_filled(word, variables, cwd) for word in stage]
+                filled_args = [_filled(word, variables, cwd) for word in args]
+                found = _judge_git(filled_stage, filled_args, cwd, roots, canonical)
                 if found:
                     return found, cwd
+            _remember(stage, variables, cwd)
     return None, cwd
+
+
+def _filled(word: str, variables: Variables, cwd: str | None) -> str:
+    """命令の中で置いた変数を埋めた語。
+
+    命令が置いていない変数は字のまま残し、 `_join` が環境から解く。
+    値が解けない変数も字のまま残し (= `$` が残るので path は解けない)、 同じ名前が環境にも在る時だけ、 環境の値が入らないよう解けない印にする。
+    """
+    def value(match: re.Match[str]) -> str:
+        name = match[1] or match[2]
+        if name in variables:
+            known = variables[name]
+            if known is not None:
+                return known
+            return SUBSTITUTION_MARK if name in os.environ else match[0]
+        if name == "PWD":
+            return cwd or SUBSTITUTION_MARK
+        return match[0]
+
+    return VARIABLE.sub(value, word)
+
+
+def _statement(stage: list[str]) -> list[str]:
+    """段の字句から、 頭の shell の語・括弧・関数の定義の名前と、 向け先を落とした並び。"""
+    words: list[str] = []
+    skip = False
+    for word in stage:
+        if skip:
+            skip = False
+            continue
+        redirection = REDIRECTION.fullmatch(word)
+        if redirection:
+            skip = not redirection[1]
+            continue
+        if not words:
+            word = word.lstrip("({")
+            if not word or word in SKIPPED_HEADS or word.endswith("()"):
+                continue
+        words.append(word)
+    return words
+
+
+def _remember(stage: list[str], variables: Variables, cwd: str | None) -> None:
+    """段が shell の変数を置き直すなら、 表へ書く (= 命令の頭に付けた `NAME=値 命令` はその命令だけの環境なので残さない)。"""
+    words = _statement(stage)
+    head = next((index for index, word in enumerate(words) if not ASSIGNED.fullmatch(word)), None)
+    if head is None:
+        for word in words:
+            _assign(word, variables, cwd)
+        return
+    name, rest = words[head], words[head + 1:]
+    if name in DECLARERS:
+        for word in rest:
+            if ASSIGNED.fullmatch(word):
+                _assign(word, variables, cwd)
+            elif name in EMPTY_DECLARERS and VARIABLE_NAME.fullmatch(word):
+                variables[word] = None
+    elif name in NAME_TAKERS:
+        variables.update({word: None for word in rest if VARIABLE_NAME.fullmatch(word)})
+    elif name in LOOPS and rest:
+        variables[rest[0]] = None
+    elif name == "printf" and len(rest) > 1 and rest[0] == "-v":
+        variables[rest[1]] = None
+
+
+def _assign(word: str, variables: Variables, cwd: str | None) -> None:
+    """代入の語 1 つを表へ書く (= 後ろへ足す `+=`・解けない値・配列は None)。"""
+    name, appended, value = ASSIGNED.fullmatch(word).groups()
+    path = os.path.expandvars(os.path.expanduser(_filled(value, variables, cwd)))
+    unsolved = appended or "$" in path or SUBSTITUTION_MARK in path or path.count("(") != path.count(")")
+    variables[name] = None if unsolved else path
 
 
 def _marker_bodies(words: list[str], bodies: list[str]) -> list[str]:
@@ -250,23 +347,30 @@ def _config_allowed(args: list[str]) -> bool:
 
 def _branch_allowed(args: list[str]) -> bool:
     """`git branch` が一覧と今の枝だけを出す形か (= 引数なし・`-a`・`-r`・`--list`・`--show-current`・`--contains` の類)、
-    手元の枝を消すだけの形か (= `-d`・`-D`・`--delete`。 今取り出している枝は git が断るので、 取り出している code は変わらない)。"""
+    手元の枝か origin の跡を消すだけの形か (= `-d`・`-D`・`--delete`。 跡は `-r` を添える。 今取り出している枝は git が断るので、 取り出している code は変わらない)。"""
     options, words = _split(args)
-    names = {option.split("=", 1)[0] for option in options}
+    names: set[str] = set()
+    for option in options:
+        # `-Dr` は、 1 字の旗を続けて書いた形
+        if option.startswith("--") or len(option) <= 2:
+            names.add(option.split("=", 1)[0])
+        else:
+            names.update(f"-{letter}" for letter in option[1:])
     if names & BRANCH_DELETE_MODES:
         return names <= BRANCH_DELETE_OPTIONS and bool(words)
-    for name in names:
-        short_group = not name.startswith("--") and len(name) > 2 and set(name[1:]) <= BRANCH_SHORT_LETTERS
-        if name not in BRANCH_OPTIONS and not short_group:
-            return False
-    return not words or bool(names & BRANCH_LIST_MODES)
+    return names <= BRANCH_OPTIONS and (not words or bool(names & BRANCH_LIST_MODES))
 
 
 def _tag_allowed(args: list[str]) -> bool:
-    """`git tag` が版の一覧だけを出す形か (= 引数なし・`-l`・`--sort`・`--contains` の類)。 一覧の旗の無い語は、 作る版の名前。"""
+    """`git tag` が版の一覧だけを出す形か (= 引数なし・`-l`・`--sort`・`--contains` の類)、 版の名前を消すだけの形か (= `-d`・`--delete`)。
+
+    一覧と消す旗の無い語は、 作る版の名前。
+    """
     options, words = _split(args)
     # `-n5` は、 `-n` に行の数を付けた形
     names = {"-n" if option.startswith("-n") and option[2:].isdigit() else option.split("=", 1)[0] for option in options}
+    if names & TAG_DELETE_OPTIONS:
+        return names <= TAG_DELETE_OPTIONS and bool(words)
     return names <= TAG_OPTIONS and (not words or bool(names & TAG_LIST_MODES))
 
 

@@ -605,11 +605,41 @@ for whole in \
     "task ci" \
     "npm test" \
     "bats -f 'name' tests/test-a.bats && task ci" \
+    "bats" \
+    "bats --version && bats tests/" \
+    "bats --version; bats -r tests" \
+    "pytest -v tests" \
+    "pytest --version && pytest -q" \
     "heavy-run --label t -- bats tests/"; do
     reset
     out="$(hook PreToolUse sA n2 "${whole}" ${NOON})"
     check "名指しの無い呼びは all なら断る: ${whole}" denied <<< "${out}"
 done
+for inquiry in \
+    "bats --version" \
+    "bats -v" \
+    "bats --help" \
+    "bats -h" \
+    "pytest --version" \
+    "python3 -m pytest --help" \
+    "vitest --version" \
+    "npx vitest -v" \
+    "which bats && bats --version" \
+    "bats --version; pytest -h" \
+    "heavy-run --label t -- bats --version"; do
+    reset
+    out="$(hook PreToolUse sA n5 "${inquiry}" ${NOON})"
+    check "版と使い方を訊くだけの呼びは all でも通す: ${inquiry}" silent <<< "${out}"
+    check "版と使い方を訊くだけの呼びは記録しない: ${inquiry}" [ "$(running_count)" = 0 ]
+done
+heavy() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from test_time import is_heavy_run; sys.exit(not is_heavy_run(sys.argv[2]))' "${TOOLING}/lib" "$1"; }
+check "版を訊くだけの呼びは重い流しに数えない" bash -c "$(declare -f heavy); TOOLING='${TOOLING}'; ! heavy 'bats --version && vitest --help'"
+check "版を訊いた後の流しは重い流しに数える" heavy 'bats --version && bats tests/'
+rm -f "${STATE}/baselines.json"
+reset
+probe "${SEL_ALL}"
+ran sA n6 "bats --version && bats tests/test-a.bats" 1000 1010 > /dev/null
+check "版を訊く段が在っても、 流した試験の秒は測る" [ "$(base_value)" = "10.0" ]
 reset
 out="$(hook PreToolUse sA n3 "pytest tests/test_a.py::test_x" ${NOON})"
 out="$(hook PreToolUse sB n4 "FULL_RUN_REASON=release task ci" ${NOON})"

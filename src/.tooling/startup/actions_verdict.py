@@ -18,9 +18,9 @@ def is_red(result: str | None) -> bool:
 
 
 def red_workflows(runs: list[dict]) -> list[str]:
-    """`gh run list --commit <sha>` の run (= 新しい順) から、 workflow ごとの最新の run が赤の workflow の名前。
+    """`gh run list` の run (= 1 つの commit の物か、 時刻で起こした物。 新しい順) から、 workflow ごとの最新の run が赤の workflow の名前。
 
-    同じ commit で流し直した run は、 新しい方が古い方の結果を置き換える。"""
+    新しい run が古い run の結果を置き換える (= 同じ commit の流し直し・次の晩の回)。"""
     latest: dict[str, dict] = {}
     for run in runs:
         latest.setdefault(run.get("workflowName") or run.get("name") or "?", run)
@@ -68,16 +68,18 @@ def push_run_misses(runs: list[dict]) -> int:
 
 
 def verdict_line(tool: str, branch: str, sha: str, branch_red: list[str], basis: str, red_pulls: list[int],
-                 open_count: int, merge_run: str | None = None) -> str:
-    """道具 1 本の結果の行 (`tool_actions(<名前>): ok (…)` か `RED develop` / `RED PR #<番号>` / `RED merge-run …` の並び)。"""
+                 open_count: int, merge_run: str | None = None, schedule_red: list[str] | None = None) -> str:
+    """道具 1 本の結果の行 (`tool_actions(<名前>): ok (…)` か `RED develop` / `RED PR #<番号>` / `RED merge-run …` / `RED schedule (<workflow>)` の並び)。"""
     short = sha[:SHORT_SHA_LENGTH]
-    if not branch_red and not red_pulls and not merge_run:
+    if not branch_red and not red_pulls and not merge_run and not schedule_red:
         return f"tool_actions({tool}): ok ({branch} {short}: {basis}; {open_count} open PR(s), none red)"
     parts = []
     if branch_red:
         parts.append(f"RED {branch} ({short}: {', '.join(branch_red)})")
     if merge_run:
         parts.append(merge_run)
+    if schedule_red:
+        parts.append(f"RED schedule ({', '.join(schedule_red)})")
     parts += [f"RED PR #{number}" for number in red_pulls]
     return f"tool_actions({tool}): " + ", ".join(parts)
 

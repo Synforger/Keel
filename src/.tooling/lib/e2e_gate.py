@@ -32,7 +32,7 @@ PROJECT_FLAG, WORKERS_FLAG, WORKERS_SHORT_FLAG = "--project", "--workers", "-j"
 WORKERS_SHORT_JOINED = re.compile(r"^-j(\d+)$")
 WORKERS_REQUIRED = "1"
 GUIDANCE = (
-    "e2e は版を切る時 (main 向けの PR) に CI が流す。 手元では打たない。 例外は、 その CI の赤を直す頭のタブが当たる 1 本だけ "
+    "e2e は毎晩の回と、 版を切る時 (main 向けの PR) に CI が流す。 手元では打たない。 例外は、 その CI の赤を直す頭のタブが当たる 1 本だけ "
     "(heavy-run・--project 1 つ・--workers 1・機械で 1 本)。 子は打たない。 画面の確かめは画面なしの Chrome で絵を 1 枚 (skill browser-use)。 "
     f"版を切る時の 1 回は {FULL_RUN_REASON_VARIABLE}={REASON_RELEASE} heavy-run … --workers 1 で通る "
     "(Actions の無い repo・版を切る道具が e2e を流す repo)"

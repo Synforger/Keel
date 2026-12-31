@@ -2,6 +2,7 @@
 # test-deployed-clone-gate.sh - hooks/deployed_clone_gate.py が、 配備の clone (= 一覧の 2 列目) の中で打つ git の書く命令だけを打つ前に止め、
 # 読むだけの git・本線の checkout を変えない git・clone の外 (`<clone>.worktrees/` の兄弟を含む)・一覧が無い時・壊れた入力は通すか。
 # 作業の folder は payload の cwd・先行する `cd`・`git -C` の 3 つの道で決まり、 `--git-dir`・`--work-tree` も clone を指せば止める。
+# 命令の中で先に置いた変数の path は字で書いた path と同じに判定し、 値が命令から解けない変数は通す。
 # 一覧の file は作り物 (`DEPLOYED_CLONES_FILE`)、 clone は作り物の git の folder で、 実機の一覧と clone は読まない。 hook の登録は本物の templates/claude-parent.json を読む。
 #
 #   bash .tooling/tests/test-deployed-clone-gate.sh
@@ -86,9 +87,9 @@ git tag v1
 git tag v1 HEAD
 git tag -a v1 -m x
 git tag -f v1
-git tag -d v1
-git tag --delete v1
 git tag -l -d v1
+git tag -d
+git tag -d -f v1
 git tag --sort=refname v1
 git archive -o x.tar HEAD
 git archive -ox.tar HEAD
@@ -107,6 +108,12 @@ git config --add x.y z
 git branch topic
 git branch -m old new
 git branch -D topic -m old
+git branch -D -r
+git branch -Dm old new
+git branch -r topic
+git checkout -B topic
+git update-ref refs/heads/develop abc1234
+git update-ref -d refs/heads/topic
 git worktree move a b
 git worktree lock a
 git reflog expire --all
@@ -259,6 +266,13 @@ git branch -a --sort=-committerdate
 git branch -d fix/merged
 git branch -D fix/merged
 git branch --delete --force fix/a fix/b
+git branch -D -r origin/gone
+git branch -d -r origin/gone
+git branch -Dr origin/gone
+git branch -rd origin/gone
+git branch --delete --remotes origin/gone
+git tag -d v1
+git tag --delete v1 v2
 git tag
 git tag -l
 git tag -l 'v1.*'
@@ -310,6 +324,146 @@ cd_pass "git -C ${HOME_CLONE} status"
 cd_pass "git -C ~/agent-platform/tools/home-clone fetch"
 cd_pass "git -C \$AGENT_PLATFORM_ROOT/tools/root-clone log"
 cd_pass "git -C ${LINK_CLONE} show HEAD"
+
+# --- 命令の中で置いた変数の path: 字で書いた path と同じに判定する ----------------------------------------------------------------
+# `@C` は作り物の clone、 `@O` は clone の外の folder、 `@T` は両方の親に置き換える
+placed() { local text="${1//@C/${CLONE}}"; text="${text//@O/${T}/outside}"; printf '%s' "${text//@T/${T}}"; }
+same_verdict() { # <stops|passes> <git の副命令と引数>
+    "$1" "git -C ${CLONE} $2" && "$1" "D=${CLONE}; git -C \"\$D\" $2"
+}
+stop_count=$((stop_count + 1)); check "字と変数で同じく止める: checkout -B" same_verdict stops "checkout -B topic"
+stop_count=$((stop_count + 1)); check "字と変数で同じく止める: update-ref refs/heads/" same_verdict stops "update-ref refs/heads/develop abc1234"
+pass_count=$((pass_count + 1)); check "字と変数で同じく通す: tag -d" same_verdict passes "tag -d v1"
+pass_count=$((pass_count + 1)); check "字と変数で同じく通す: branch -D -r" same_verdict passes "branch -D -r origin/gone"
+
+while IFS= read -r command; do
+    cd_stop "$(placed "${command}")"
+done <<'EOF'
+D=@C; git -C $D pull
+D=@C && git -C "${D}" reset --hard
+D="@C" && cd "$D" && git pull
+D=@C; git -C "$D/src" checkout -B topic
+export D=@C; git -C "$D" pull
+export E=x D=@C && git -C "$D" pull
+f() { local D=@C; git -C "$D" pull; }; f
+readonly D=@C; git -C "$D" pull
+declare -r D=@C; git -C "$D" pull
+R=@T; D=$R/clone; git -C "$D" pull
+R=@T D="${R}/clone"; git -C "$D" pull
+D=$AGENT_PLATFORM_ROOT/tools/root-clone; git -C "$D" pull
+D=~/agent-platform/tools/home-clone; git -C "$D" pull
+D=@C 2>/dev/null; git -C "$D" pull
+D=@C; git --git-dir="$D/.git" pull
+D=@C; git --work-tree "$D" checkout x
+D=@C; GIT_DIR=$D/.git git pull
+D=@C; bash -c "git -C $D pull"
+D=@C; echo $(git -C "$D" pull)
+D=@C; X=$(git -C "$D" pull); echo "$X"
+D=@O; D=@C; git -C "$D" pull
+D=@C; git -C "$D" pull; D=@O
+eval "D=@C"; git -C "$D" pull
+if true; then D=@C; git -C "$D" pull; fi
+(D=@C; git -C "$D" pull)
+cd @C && D=$PWD && cd @O && git -C "$D" pull
+cd @C && git -C "$PWD" pull
+EOF
+while IFS= read -r command; do
+    cd_pass "$(placed "${command}")"
+done <<'EOF'
+D=@C; git -C "$D" log
+D=@C; git -C "$D" fetch origin
+D=@C; D=@O; git -C "$D" pull
+git -C "$D" pull; D=@C
+D=@C.worktrees/a; git -C "$D" commit -m x
+D=@C; cd "$D.worktrees/a" && git commit -m x
+D=@C; D=$(mktemp -d); git -C "$D" reset --hard
+D=@C; D=`mktemp -d`; git -C "$D" pull
+D=@C; D="$1"; git -C "$D" pull
+D=@C; D=$NOT_SET/x; git -C "$D" pull
+D=@C; D+=.worktrees/a; git -C "$D" pull
+D=@C; for D in a b; do git -C "$D" pull; done
+D=@C; read -r D; git -C "$D" pull
+D=@C; while IFS= read -r D; do git -C "$D" pull; done
+D=@C; printf -v D '%s' x; git -C "$D" pull
+D=@C; unset D; git -C "$D" pull
+D=@C; f() { local D=$1; git -C "$D" pull; }; f x
+D=@C; f() { local D; git -C "$D" pull; }
+AGENT_PLATFORM_ROOT=$(mktemp -d); git -C "$AGENT_PLATFORM_ROOT/tools/root-clone" pull
+D=@C git -C "$D" pull
+D=@C true; git -C "$D" pull
+echo D=@C; git -C "$D" pull
+echo $(D=@C); git -C "$D" pull
+bash -c 'D=@C'; git -C "$D" pull
+EOF
+
+# --- 向け先・括弧・通す一覧 (merge-tree と origin の跡の update-ref) --------------------------------------------------------------
+# 向け先の語は副命令の引数に数えず、 引用符の中の `<`・`>` は字のまま読む。 括弧の中の `cd` と代入は括弧の外へ効かない
+while IFS= read -r command; do
+    stop_count=$((stop_count + 1))
+    check "止める (向け先・括弧・一覧の外, cwd = clone): ${command}" stops "$(placed "${command}")" "${CLONE}"
+done <<'EOF'
+git branch topic 2>/dev/null
+git branch topic > /tmp/x
+git tag v1 >> /tmp/x 2>&1
+git pull 2>&1
+2>/dev/null git pull
+git config user.email '<a@example.invalid>'
+git config user.name ">x"
+git log > "$(git pull)"
+(git pull)
+( git status; git pull )
+(cd @C && git pull)
+(cd @O && true); git pull
+D=@C; (D=@O; true); git -C "$D" pull
+cd @C && (cd @O) && git pull
+(git log) && git pull
+arr=($(git pull))
+echo $((1 + 2)); git pull
+f() { git log; }; git pull
+git update-ref refs/remotes/origin/x abc1234
+git update-ref -d refs/heads/topic 2>/dev/null
+git update-ref -d refs/tags/v1
+git update-ref -d refs/gate/x
+git update-ref -d refs/remotes/origin/x abc1234 extra
+git update-ref --no-deref -d refs/remotes/origin/x
+git update-ref -d --stdin
+git update-ref --stdin < /tmp/x
+git update-ref -d "$ref"
+EOF
+while IFS= read -r command; do
+    pass_count=$((pass_count + 1))
+    check "通す (向け先・括弧・一覧, cwd = clone): ${command}" passes "$(placed "${command}")" "${CLONE}"
+done <<'EOF'
+git branch --show-current 2>/dev/null
+git tag 2>/dev/null
+git branch -a > /tmp/x
+git branch -a >>/tmp/x 2>&1
+git branch -a &>/tmp/x
+git tag -l > "/tmp/a b"
+git stash list >&2
+git remote -v 2>&1 | head -3
+(git log)
+( git log )
+(git status) && echo ok
+(cd @C && git status)
+(cd @C && git branch --show-current 2>/dev/null) | head -1
+(cd @O) && git -C . log
+git merge-tree --write-tree origin/develop HEAD
+git update-ref -d refs/remotes/origin/pr-1
+git update-ref -d refs/remotes/origin/pr-1 abc1234
+git update-ref -d "refs/remotes/origin/$name" 2>/dev/null
+EOF
+while IFS= read -r command; do
+    cd_pass "$(placed "${command}")"
+done <<'EOF'
+(cd @C) && git pull
+(cd @C); git commit -m x
+(cd @C && git log); git pull
+D=@O; (D=@C; git log); git -C "$D" pull
+(export D=@C); git -C "$D" pull
+x=$( (cd @C && git log) ); git pull
+D=@C; D=(a b); git -C "$D" pull
+EOF
 
 # --- 通る例: clone の外 (兄弟の worktree・ほかの folder) --------------------------------------------------------------------
 passing "cwd が兄弟の worktree の中で git pull" "git pull" "${CLONE}.worktrees/a"

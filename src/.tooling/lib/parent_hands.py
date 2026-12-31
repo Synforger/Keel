@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""頭のタブ (= 子でないタブ) が自分で打った読む・探す・試験の呼びを見分け、 週の 1 行と turn の 1 行にする判定の部品 (= file にも状態にも触らない)。
+"""頭のタブ (= 子でないタブ) が自分で打った読む・探す・試験の呼びを見分け、 週の 1 行にする判定の部品 (= file にも状態にも触らない)。
 
-呼ぶのは `startup/parent_hands_line.py` (= 起動の検査の週の行。 記録の読みは `parent_hands_store.py`) と
-`hooks/tool_time_line.py` (= 1 つの turn の中で `HAND_LIMIT` 回目に届いた呼びに返す 1 行。 状態の読み書きは `turn_hands_store.py`)。
-見分けの表はこの 1 か所で、 週の行と turn の行が同じ物を数える。
+呼ぶのは `startup/parent_hands_line.py` (= 起動の検査の週の行。 記録の読みは `parent_hands_store.py`)。
 
 - 読む = Read と、 Bash の最初の命令 (= `cd` の後) が cat・sed (`-i` の無い物)・head・tail・wc・ls・awk・jq・git log/diff/show/status/blame など
 - 探す = Grep・Glob と、 Bash の最初の命令が grep・rg・find・fd・git grep
@@ -11,7 +9,7 @@
 - 子に渡した単位 = Bash のどこかの段の頭が `tabs new`
 
 turn は会話の記録の user の行の `promptId` (= hook の入力の `prompt_id` と同じ値) で割る。 会話の最初の turn と、
-`<session-rollover phase="start">` で始まる turn は起動 (= 決まりで頭が読む turn) なので、 届いた turn に数えず、 1 行も出さない。
+`<session-rollover phase="start">` で始まる turn は起動 (= 決まりで頭が読む turn) なので、 届いた turn に数えない。
 `HAND_LIMIT` は器の頭の会話の起動を除いた turn の分布で、 届く turn が 2.0〜2.8%・その turn が呼び全体の 24〜29% を持つ値
 (= 2 回測った。 27 会話の 746 turn と、 直近 7 日の 1,679 turn。 起動の turn は 31 本のうち 19 本が届く)。
 試験は tests/test-parent-hands.sh。
@@ -28,12 +26,11 @@ from typing import Any
 from shell_segments import segments, without_text
 from test_time import TEST_HEADS, command_words
 
-#: 1 つの turn で頭が自分で打った読む・探す・試験の呼びがこの数に届いた呼びに、 1 回だけ 1 行を返す
+#: 1 つの turn で頭が自分で打った読む・探す・試験の呼びがこの数に届いた turn を、 週の行で数える
 HAND_LIMIT = 12
 WINDOW_DAYS = 7
 KIND_READ, KIND_SEARCH, KIND_TEST = "read", "search", "test"
 KINDS = (KIND_READ, KIND_SEARCH, KIND_TEST)
-KIND_LABELS = {KIND_READ: "読む", KIND_SEARCH: "探す", KIND_TEST: "試験"}
 ROLLOVER_START = '<session-rollover phase="start"'
 
 READ_TOOLS = frozenset(("Read", "NotebookRead"))
@@ -70,16 +67,6 @@ class TurnHands:
     def hands(self) -> int:
         """読む・探す・試験の呼びの計。"""
         return sum(self.counts.values())
-
-
-@dataclass
-class TurnState:
-    """hook が session ごとに持つ、 今の turn の数。 `first_prompt` は会話の最初の turn (= 数えない turn)。"""
-
-    first_prompt: str
-    prompt: str
-    counts: dict[str, int] = field(default_factory=dict)
-    is_shown: bool = False
 
 
 def hand_kind(tool_name: str, tool_input: Any) -> str | None:
@@ -140,28 +127,6 @@ def week_line(tier: str, turns: list[TurnHands], *, limit: int = HAND_LIMIT) -> 
     return (f"parent_hands: {tier} {WINDOW_DAYS}d head read/search/test {hands} of {calls} calls ({share}; {kinds})"
             f" / child units {sum(turn.child_units for turn in turns)}"
             f" / turns at {limit}+ {len(over)} ({sum(turn.hands for turn in over)} calls)")
-
-
-def advanced(state: TurnState | None, prompt: str, kind: str, *, first_prompt: str | None = None,
-             limit: int = HAND_LIMIT) -> tuple[TurnState, str | None]:
-    """hook の状態に呼び 1 回を足した状態と、 返す 1 行 (= この呼びで `limit` に届いた最初の 1 回だけ。 起動の turn では出さない)。
-
-    `first_prompt` は会話の記録の最初の turn (= 状態の無い時だけ使う)。 分からない時は、 状態を作った turn を最初の turn とする。"""
-    if state is None:
-        state = TurnState(first_prompt=first_prompt or prompt, prompt=prompt)
-    elif state.prompt != prompt:
-        state = TurnState(first_prompt=state.first_prompt, prompt=prompt)
-    state.counts[kind] = state.counts.get(kind, 0) + 1
-    if state.is_shown or prompt == state.first_prompt or sum(state.counts.values()) < limit:
-        return state, None
-    state.is_shown = True
-    return state, notice(state.counts)
-
-
-def notice(counts: dict[str, int]) -> str:
-    """turn の 1 行 (= `[hands] 12 (読む 10・試験 2)`)。 0 の種類は書かない。"""
-    parts = "・".join(f"{KIND_LABELS[kind]} {counts[kind]}" for kind in KINDS if counts.get(kind))
-    return f"[hands] {sum(counts.values())} ({parts})"
 
 
 def _steps(command: str) -> list[list[str]]:

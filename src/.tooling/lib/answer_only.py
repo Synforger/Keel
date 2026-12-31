@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""操作者が問うた turn と、 分からないや手を止めろと言った turn に、 書く手を止める判定の部品。 file にも状態にも触らない。
+"""操作者の発話が答えだけを求めるかと、 手を止めろと言うかと、 道具の呼びが書く手かを判定する部品。 file にも状態にも触らない。
 
-呼ぶのは `hooks/answer_only_mark.py` (発話の判定) と `hooks/answer_only_gate.py` (道具の判定)。
-止める長さは語で 2 つに分かれる。 `HOLDING` の語が 1 つでも在れば次の操作者の発話まで、 ほかの語と記号だけならその turn の間。
+呼ぶのは `hooks/answer_only_mark.py` (発話の判定)・`hooks/answer_only_gate.py` (道具の判定)・`hooks/ready_units_gate.py` (答えだけを求める turn か)・
+`lib/loop_order.py` (操作者が打った文)。
+書く手を止めるのは `HOLDING` の語が在る発話の後だけで、 次の操作者の発話まで続く。 ほかの語と記号だけの発話は、 手を止めない。
 発話が答えだけを求めるのは、 操作者が打った文に次のどれかが 1 つでも在る時 (`STOP_SIGNS`)。 同じ文に頼み (進めて・入れて の類) が在っても答えだけにする。
 - 疑問形の記号 (`？` か `?`)。 URL の中の `?` は数えないが、 URL の末尾に付いた `?` は数える
-- 分からないと言う語 (`CONFUSED`: 意味わからん・わけわからん・わからん・わからない・わかんない・意味不明・なんで進むんだ の類)。 理由の文は先に説明だけを返すと言う。 頼み方の「分からないように」「わからんかったら」と、 進まない事を問う「なんで進まない」は数えない
-- 手を止めると言い切る語 (`HOLDING`: 何もせず・何もしないで・保留・待って・声をかけるまで待・動くな・勝手に送るな・止まれ)。 操作者自身が待っている形と順を言う形 (待ってます・待ってる・待っています・待ってた・待ってん・待ってから) は数えない。 条件の付いた「止まれ」(まで・たら・なら・時は の後ろ) と「止まれば」の類も数えない。 「止めろ」「やめろ」は頼みにも使うので入れない
+- 分からないと言う語 (`CONFUSED`: 意味わからん・わけわからん・わからん・わからない・わかんない・意味不明・なんで進むんだ の類)。 頼み方の「分からないように」「わからんかったら」と、 進まない事を問う「なんで進まない」は数えない
+- 手を止めると言い切る語 (`HOLDING`: 何もせず・何もしないで・保留・待って・声をかけるまで待・動くな・勝手に送るな・止まれ)。 操作者自身が待っている形と順を言う形 (待ってます・待ってる・待っています・待ってた・待ってん・待ってから) は数えない。 条件の付いた「止まれ」(まで・たら・なら・時は の後ろ) と「止まれば」の類も数えない。 「止めろ」「やめろ」「止まって」「ストップ」は物を止める頼みにも使うので、 発話の全部がその語だけの時 (`HALT_ALONE`) に限って数える
 - 答えを先にと順を指す語 (まず答え・まずは答え・先に答え・答えてまず・答えを先に の類)
 例外は 1 つ。 当たったのが疑問形の記号だけで、 同じ文に止まらずにやれと言い切る語 (`KEEP_GOING`: 全部やれ・止まるな・途中で止まるのを直せ の類) が在れば、 答えだけにしない。
-止まった事を叱る「なんで毎回止まるの？？全部やれって言ったよな」で手を止めると、 叱られた事をもう 1 度する。 「なんで止まるの？」だけの文は、 物の不具合の問いと見分けられないので止める。
+止まった事を叱る「なんで毎回止まるの？？全部やれって言ったよな」で答えだけにすると、 叱られた事をもう 1 度する。 「なんで止まるの？」だけの文は、 物の不具合の問いと見分けられないので答えだけにする。
 どれも無ければ、 「答えて」「どう思う」「確認して」の類が在っても、 記号の無い問いの形でも、 答えだけにしない。
 操作者の言葉の読み (= 別のタブの連絡・client の封筒・貼り付けた中身は数えず、 Deck の画面から書いた言葉は数える) は `operator_words.prompt_words` が持つ。
 書く手は次の物。
@@ -44,6 +45,9 @@ CONFUSED = (
 )
 HOLDING = (r"何もせず|何もしないで|保留|待って(?![まるいたかん])|声をかけるまで待"
            r"|動くな(?![らんどりのぁあ])|勝手に送るな(?![らんど])|止まれ(?![ばるなそずまてた])")
+# 「止めろ」「やめろ」は物を止める頼みにも使うので、 発話の全部がこの語と勢いの語だけの時に限って、 手を止めろと読む
+HALT_ALONE = (r"\s*(?:(?:おい|お前|ちょ|ちょっと|もう|いい加減|いいから|はよ|早く|はやく|今すぐ|すぐ|一回|まじで|マジで|ほんまに|本当に|全部|勝手に動くの)[、。,.\s]*)*"
+              r"(?:(?:止|と)めろ|やめろ|(?:止|と)めて|やめて|止まって|ストップ)(?:くれ|ください|よ|や|って|まじで|マジで)*[。、！!\s]*")
 # 条件の付いた「止まれ」は仕事の区切り方の指示なので、 判定の前に落とす。 「直さないなら」の形は条件でなく叱る言い方
 CONDITIONAL_HALT = r"(?:まで|たら|だら|(?<!ない)なら|時は|ときは|場合は)[^。、！？!?\s]{0,6}?止まれ"
 STOP_SIGNS = "[?？]|(?:まず|先に)は?答え|答え(?:て|ろ)?まず|答えを(?:まず|先に)|" + HOLDING + "|" + CONFUSED
@@ -113,16 +117,19 @@ def operator_text(prompt: str) -> str:
 
 def answer_only_words(prompt: str) -> list[str]:
     """答えだけを求める発話なら、 当たった記号と語を、 原文のまま出た順に重ねず返す。 そうでなければ空。"""
-    text = re.sub(CONDITIONAL_HALT, " ", URL.sub(" ", operator_text(prompt)))
+    said = operator_text(prompt)
+    if re.fullmatch(HALT_ALONE, re.sub(r"\A\s*\[(?:voice|aloud)\]", "", said)):
+        return [re.sub(r"\A\s*\[(?:voice|aloud)\]", "", said).strip()]
+    text = re.sub(CONDITIONAL_HALT, " ", URL.sub(" ", said))
     words = list(dict.fromkeys(re.findall(STOP_SIGNS, text)))
     if all(word in "?？" for word in words) and re.search(KEEP_GOING, text):
         return []
     return words
 
 
-def is_holding(words: list[str]) -> bool:
-    """当たった語の中に、 次の操作者の発話まで持ち続ける語が在るか。"""
-    return any(re.fullmatch(HOLDING, word) for word in words)
+def holding_words(words: list[str]) -> list[str]:
+    """当たった語のうち、 手を止めろと言う語 (= 次の操作者の発話まで書く手を止める物)。"""
+    return [word for word in words if re.fullmatch(HOLDING, word) or re.fullmatch(HALT_ALONE, word)]
 
 
 def _unwrapped(words: list[str]) -> list[str]:
@@ -348,15 +355,11 @@ def is_writing_call(tool_name: str, tool_input: dict) -> bool:
     return any(_python_writes(source) for source in _python_sources(command))
 
 
-def refusal(words: list[str], *, is_held: bool) -> str:
-    """止める理由の 1 行。 当たった記号と語を原文のまま出し、 読む手は通る事と解き方を言う。"""
+def refusal(words: list[str]) -> str:
+    """止める理由の 1 行。 当たった語を原文のまま出し、 読む手は通る事と解き方を言う。"""
     quoted = "」「".join(words)
-    cause = (f"操作者の発話「{quoted}」の後で、 次の発話がまだ無いので、" if is_held
-             else f"操作者の発話に「{quoted}」が在る turn なので、")
-    release = "操作者の次の発話で解けます。" if is_held else "この turn の終わりで解けます。"
-    explanation = " 先に分かる説明だけを返す。" if any(re.fullmatch(CONFUSED, word) for word in words) else ""
-    return (f"{cause} 書く手 (Edit・Write・書く Bash と python・Deck の書き込み・"
-            f"ブラウザで押す打つ操作・外のサービスへの書き込み) を止めています。{explanation}"
+    return (f"操作者の発話「{quoted}」の後で、 次の発話がまだ無いので、 書く手 (Edit・Write・書く Bash と python・Deck の書き込み・"
+            "ブラウザで押す打つ操作・外のサービスへの書き込み) を止めています。"
             " script の file の中の書き込みは見えないので通りますが、 同じく書く手です。"
             " 読む手と、 別のタブに訊く tabs send は通ります。 送る本文は file に書かず、"
-            f" `tabs send <宛先> /dev/stdin <<'EOF'` の後ろに書いて渡します。 {release}")
+            " `tabs send <宛先> /dev/stdin <<'EOF'` の後ろに書いて渡します。 操作者の次の発話で解けます。")

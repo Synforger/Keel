@@ -319,6 +319,8 @@ peer_says 'echo hello'
 check "peer answer is not JSON" "${FLOOR}tabs の答えが usd を持つ JSON でない\).*≤8\.56%" cost --since "${SINCE_DAY}"
 export USAGE_COST_TABS="${T}/bin/no-such-tabs"
 check "no tabs command" "${FLOOR}tabs の命令が無い\).*≤8\.56%" cost --since "${SINCE_DAY}"
+# 聞けなかった間の値は下限なので、client が読む今の物差しには書かず、2 台の和で出した前の値 (100$) を残す
+if [ "$(cat "${NOW}" 2>/dev/null)" = '{"personal": 100.0}' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a floor replaced the yardstick now: $(cat "${NOW}" 2>&1)"; fi
 
 # peer を書かない時は、client の設定 (USAGE_COST_CLIENT_CONFIG) の agent_message_peers の鍵が 1 つの時だけ、その鍵を相手に聞く。
 # 0 個・2 個以上・設定が無い・読めない時は、この機械の分だけの形に落ちて理由を添える。peer を書けば client の設定より先

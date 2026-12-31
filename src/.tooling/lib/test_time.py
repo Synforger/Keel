@@ -181,6 +181,8 @@ SLOWEST_MARK = re.compile(r"slowest\s+\d*\s*(?:durations|tests)", re.IGNORECASE)
 #: 同じ命令の中の代入 (= `W=/path`) と、 その値を指す `$W`・`${W}`
 ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+#: 代入の値に在ると、 shell が走るまで中身が分からない印 (= 命令の置き換え・置けなかった変数・配列)
+UNREAD_VALUE_MARKS = ("$", "`", "(", ")")
 TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
 OUTPUT_FILE = re.compile(r"<output-file>\s*([^<\n]+?)\s*</output-file>")
 STATUS = re.compile(r"<status>\s*([^<\s]+)\s*</status>")
@@ -437,17 +439,21 @@ def _folder_after(words: list[str], current: Path) -> Path:
 
 def test_runs(command: str, cwd: Path) -> list[tuple[Path, str]]:
     """命令の中で試験を流す段ごとに、 その作業の folder と、 その段だけの命令 (= 空白を詰めた物) を返す (= 無ければ空)。
-    前の段の `cd` と、 段の中の `-C`・`-d`・`--dir` も folder に数え、 その値の変数は同じ命令の前の代入で展開する。 前後の段 (`cd`・`| tail` など) は段の命令に入れない。"""
+    前の段の `cd` と、 段の中の `-C`・`-d`・`--dir` も folder に数え、 その値の変数は同じ命令の前の代入で展開する。 前後の段 (`cd`・`| tail` など) は段の命令に入れない。
+    語の全体が変数の参照 (`$FILES`) で、 中身が前の段の代入から分かる時は、 段の命令もその値の語に置く (= 名前を並べて打った形と同じ命令になる)。"""
     runs: list[tuple[Path, str]] = []
     current = cwd
     variables = {"HOME": os.path.expanduser("~")}
+    listed: dict[str, str] = {}
     for step in _steps(command):
+        listed_before, listed = listed, _listed_after(step, listed)
         variables.update(step_assignments(step, variables))
         words = command_words(step)
         if len(words) >= 2 and words[0] == "cd":
             current = (current / os.path.expanduser(expanded(words[1], variables))).resolve()
             continue
         if _is_test_words(words):
+            words = _with_listed(words, listed_before)
             folder = _folder_after([expanded(word, variables) for word in words], current)
             runs.append((folder, normalize(shlex.join(without_redirections(words)))))
     return runs
@@ -568,6 +574,33 @@ def step_assignments(step: list[str], variables: dict[str, str]) -> dict[str, st
 def expanded(word: str, variables: dict[str, str]) -> str:
     """字句の中の `$名前`・`${名前}` を、 分かっている値に置く (= 知らない名前はそのまま)。"""
     return VARIABLE.sub(lambda match: variables.get(match[1] or match[2], match[0]), word)
+
+
+def _listed_after(step: list[str], listed: dict[str, str]) -> dict[str, str]:
+    """この段の後で中身が分かっている変数。 足すのは代入だけの段の字面で決まる値で、 ほかの段が名前に触れる
+    (= `for F in`・`read F`・`F+=`・`F=x cmd`) 時は、 中身が分からなくなったとして外す。"""
+    body = step[1:] if step[:1] == ["export"] else step
+    if not body or not all(ASSIGNMENT.match(word) for word in body):
+        return {name: value for name, value in listed.items()
+                if not any(word == name or word.startswith((name + "=", name + "+=")) for word in step)}
+    kept = dict(listed)
+    for name, value in step_assignments(step, {"HOME": os.path.expanduser("~"), **listed}).items():
+        if any(mark in value for mark in UNREAD_VALUE_MARKS):
+            kept.pop(name, None)
+        else:
+            kept[name] = value.replace("\\\n", "")
+    return kept
+
+
+def _with_listed(words: list[str], listed: dict[str, str]) -> list[str]:
+    """語の全体が中身の分かる変数の参照なら、 値を空白で割った語に置く (= 引用の有無は字句に残らないので、 どちらも割る)。
+    folder の旗の値は置かない (= 空白を含む folder を割らない。 folder は `expanded` が値にする)。"""
+    replaced: list[str] = []
+    for word in words:
+        match = None if replaced[-1:] and replaced[-1] in FOLDER_FLAGS else VARIABLE.fullmatch(word)
+        value = listed.get(match[1] or match[2]) if match else None
+        replaced.extend([word] if value is None else value.split())
+    return replaced
 
 
 def without_redirections(words: list[str]) -> list[str]:

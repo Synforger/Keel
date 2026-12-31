@@ -5,6 +5,11 @@
 - 起こし (phase=startup・kind=wake): 眠りや backend の再起動の後に `claude --resume` で開き直した時
   (SessionStart の `source=resume`)、会話の記録の今の長さを印に残す。その後の Stop で、起きて最初の応答 1 本の量を書く
   (= 冷えたキャッシュに会話の全部を読み直す分)
+- Stop の来なかった会話: 起動から入れ替わりまでを 1 つの turn で走り切ると Stop が 1 度も来ないので、会話の始まり
+  (SessionStart) に印 (記録の path・階層・agent・タブ・子・子の親・起動の物の名前) を置く。別の会話の SessionStart が、
+  記録が 15 分以上書かれていない会話の印を拾い、起動の行と、締めに入った会話は締めの行を書く。締めの始まりは締めの封筒が
+  届いた行で、封筒の無い会話 (知らせの後に同じ turn で締めた物) は、知らせが届いた後に skill `session-end` を呼んだ
+  応答。どちらも無い会話は起動の行だけ。Stop が来た会話は印を消し、記録の無いまま 7 日を過ぎた印は読まずに消す
 - 締め (phase=close): 入れ替えの締めの封筒 (`phase="close"`) が UserPromptSubmit に来た時に、印を JSON で残す (会話の記録の
   path と今の長さ・締める側の階層・agent・タブ・子)。封筒と読むのは、発話の頭が (貼り付けの包み `<pasted_content>` を外して)
   `Automatic session rollover` で始まり、頭の 300 字に `phase="close"` が在る物だけ (= 伝言や仕事の本文の中の引用は数えない)。
@@ -15,8 +20,8 @@
   会話の id で探し、行に `legacy_mark` を付ける (階層・agent・タブ・子は同じ会話の起動の行から引き、行が無ければ空)。記録が
   見つからない印は残して数えない (7 日を過ぎた印は読まずに消す)。印が無い Stop は file を 1 つ見て抜ける (= 毎回の応答で重い読みをしない)
 書くのは、切った所の context の大きさ (= その応答が読んだ token)・使った量 (応答ごとの token の和と、API の単価の比で
-重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている最初の Stop で
-1 回だけ読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
+重みづけた値)・どの封筒で始まったか・階層・子のタブの親 (= client の一覧の `parent_id` を、子が生きている
+会話の始まりと最初の Stop で読む。閉じた子は一覧から消えるので、単位の実績で子を親に足す時はこの行だけが頼り)。起動と起こしの行は、切り方の名前 (`cut`) と、最初の Stop までの全部の量
 (`turn_answers`・`turn_used_weighted` = 前の切り方の値) も持つので、切り方を直した前後を比べられる。起動の行は、切った所から
 その turn の終わりまでに context が増えた分 (`after_cut_context_tokens` = 起動の後に止まらず走り続けた分) を別の欄に持ち、
 子のタブの行には起動の検査を打たない会話の印 (`status_check`: false) が付く。agent の folder の名前 (`agent_dir`) は
@@ -45,14 +50,20 @@ CONTEXT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input
 KINDS = (("session rollover", "rollover"), ("Tab opened by the client", "tab-open"), ("<child-start>", "child"))
 CLOSE_MARK = 'session-rollover phase="close"'
 CLOSE_OPENING = "Automatic session rollover"
+NOTICE_MARK = 'session-rollover phase="notice"'
+NOTICE_OPENING = "Sent by the client"
 HEAD_CHARS = 300
 # Claude Code records a pasted multi-line prompt inside this block
 PASTED_HEAD = re.compile(r'\s*(?:<pasted_content id="[^"\s>]+">\s*)?')
 UNKNOWN_IDENTITY = {"agent_dir": "", "tier": "", "tab": "", "child": None}
 CLOSE_SUFFIX = ".close"
 CLOSE_QUIET_SECONDS = 5 * 60
-# a close mark left this long is past the 7 days the summary counts: removed without being read again
-CLOSE_KEEP_SECONDS = 7 * 86400
+START_SUFFIX = ".start"
+# a conversation with no Stop yet may be inside one foreground tool call (10 minutes at most): taken as ended past 1.5 times that
+START_QUIET_SECONDS = 15 * 60
+CLOSE_SKILL = "session-end"
+# a mark left this long is past the 7 days the summary counts: removed without being read again
+MARK_KEEP_SECONDS = 7 * 86400
 STARTUP_CUT = "reads"
 WAKE_CUT = "first-answer"
 WAKE_ANSWERS = 1
@@ -86,10 +97,14 @@ def delivered_text(row: dict) -> str:
     return ""
 
 
-def is_close_envelope(text: str) -> bool:
-    """Whether a prompt is the client's closing envelope itself, not a message or a task that quotes one."""
+def _is_from_client(text: str, opening: str, mark: str) -> bool:
+    """Whether a prompt is the client's envelope itself, not a message or a task that quotes one."""
     head = text[PASTED_HEAD.match(text).end():][:HEAD_CHARS]
-    return head.startswith(CLOSE_OPENING) and CLOSE_MARK in head
+    return head.startswith(opening) and mark in head
+
+
+def is_close_envelope(text: str) -> bool:
+    return _is_from_client(text, CLOSE_OPENING, CLOSE_MARK)
 
 
 def delivered_close(transcript: str, offset: int) -> int | None:
@@ -103,6 +118,25 @@ def delivered_close(transcript: str, offset: int) -> int | None:
             except ValueError:
                 row = {}
             if is_close_envelope(delivered_text(row)):
+                return position
+            position += len(line)
+    return None
+
+
+def close_after_notice(transcript: str) -> int | None:
+    """The byte of the first row, after the rollover notice reached the conversation, that calls the closing skill; None without one."""
+    position, is_noticed = 0, False
+    with open(transcript, "rb") as fh:
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                row = {}
+            is_noticed = is_noticed or _is_from_client(delivered_text(row), NOTICE_OPENING, NOTICE_MARK)
+            content = (row.get("message") or {}).get("content") if row.get("type") == "assistant" else None
+            if is_noticed and isinstance(content, list) and any(
+                    b.get("type") == "tool_use" and b.get("name") == "Skill" and (b.get("input") or {}).get("skill") == CLOSE_SKILL
+                    for b in content):
                 return position
             position += len(line)
     return None
@@ -176,6 +210,16 @@ def numbers(opening: str, answers: list[dict], count: int) -> dict:
     context = context_of(kept[-1]) if kept else 0
     raw = sum(a["usage"].get(k) or 0 for a in kept for k in WEIGHTS)
     return {"kind": kind, "answers": len(kept), "context_tokens": context, "used_tokens": raw, "used_weighted": round(weighted(kept))}
+
+
+def startup_numbers(opening: str, answers: list[dict], reads: list[str], parent: str, is_child: bool) -> dict:
+    """起動の行の量の欄。`reads` は起動の物に数える file の名前。"""
+    count = startup_answer_count([a["calls"] for a in answers], reads)
+    row = numbers(opening, answers, count) | {"cut": STARTUP_CUT, "parent": parent}
+    row["after_cut_context_tokens"] = context_of(answers[-1]) - row["context_tokens"] if answers else 0
+    if is_child:
+        row["status_check"] = False
+    return row | {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))}
 
 
 def tier_reads(payload: dict) -> list[str]:
@@ -258,8 +302,8 @@ def find_transcript(session: str) -> str | None:
     return max(found, key=os.path.getmtime, default=None)
 
 
-def startup_identity(session: str) -> dict:
-    """Agent, tier, tab and child flag as the first startup row of a conversation has them; unknown values without a row."""
+def logged_row(session: str, phase: str) -> dict | None:
+    """The first row of a conversation and phase in the log; None without one."""
     try:
         with open(log_path(), encoding="utf-8") as fh:
             for line in fh:
@@ -269,11 +313,17 @@ def startup_identity(session: str) -> dict:
                     row = json.loads(line)
                 except ValueError:
                     continue
-                if row.get("session") == session and row.get("phase") == "startup":
-                    return {key: row.get(key, unknown) for key, unknown in UNKNOWN_IDENTITY.items()}
+                if row.get("session") == session and row.get("phase") == phase:
+                    return row
     except OSError:
         pass
-    return dict(UNKNOWN_IDENTITY)
+    return None
+
+
+def startup_identity(session: str) -> dict:
+    """Agent, tier, tab and child flag as the first startup row of a conversation has them; unknown values without a row."""
+    row = logged_row(session, "startup") or {}
+    return {key: row.get(key, unknown) for key, unknown in UNKNOWN_IDENTITY.items()}
 
 
 def load_close_mark(path: str, session: str, current: dict | None = None) -> dict | None:
@@ -318,18 +368,73 @@ def settle_close(path: str, session: str, *, quiet_seconds: int = 0, current: di
     write_row("close", session, who, numbers(opening, answers, len(answers)) | old, written_at)
 
 
-def settle_left_closes(marks: str, current: str) -> None:
-    """Settle the close marks of other conversations that ended without a Stop."""
-    for name in os.listdir(marks):
+def save_start_mark(path: str, payload: dict, transcript: str) -> None:
+    """Keep what the rows of this conversation need, for the case that it ends before its first Stop."""
+    mark = {"transcript": transcript, "reads": tier_reads(payload), "parent": parent_tab(), **identity(payload)}
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(mark, fh, ensure_ascii=False)
+
+
+def settle_start(path: str, marks: str, session: str) -> None:
+    """Write the rows of a conversation that ended before its first Stop: the startup row, and the close row when it closed."""
+    with open(path, encoding="utf-8") as fh:
+        mark = json.load(fh)
+    transcript = mark["transcript"]
+    if not os.path.isfile(transcript):
+        return
+    written_at = os.path.getmtime(transcript)
+    if time.time() - written_at < START_QUIET_SECONDS:
+        return
+    opening, answers = read_answers(transcript, 0)
+    if not weighted(answers):
+        return
+    who = {key: mark[key] for key in UNKNOWN_IDENTITY}
+    row = startup_numbers(opening, answers, mark["reads"], mark["parent"], bool(mark["child"]))
+    try:
+        os.remove(path)
+        # the same file the first Stop makes: one of the two writes the startup row
+        open(os.path.join(marks, session), "x").close()
+    except (FileNotFoundError, FileExistsError):
+        return
+    write_row("startup", session, who, row, written_at)
+    write_left_close(marks, session, transcript, who, written_at)
+
+
+def write_left_close(marks: str, session: str, transcript: str, who: dict, written_at: float) -> None:
+    """The close row of a conversation that ended before its first Stop, unless its close mark already made one."""
+    if logged_row(session, "close"):
+        return
+    start = delivered_close(transcript, 0)
+    if start is None:
+        start = close_after_notice(transcript)
+    if start is None:
+        return
+    opening, answers = read_answers(transcript, start)
+    if not weighted(answers):
+        return
+    try:
+        os.remove(os.path.join(marks, session + CLOSE_SUFFIX))
+    except FileNotFoundError:
+        pass
+    # both ways into this close are the client's rollover, also when the cut row carries no opening text
+    write_row("close", session, who, numbers(opening, answers, len(answers)) | {"kind": "rollover"}, written_at)
+
+
+def settle_left_marks(marks: str, current: str) -> None:
+    """Settle the marks of other conversations that ended without a Stop; the close marks first."""
+    names = sorted(os.listdir(marks), key=lambda name: not name.endswith(CLOSE_SUFFIX))
+    for name in names:
         session, suffix = os.path.splitext(name)
-        if suffix != CLOSE_SUFFIX or session == current:
+        if suffix not in (CLOSE_SUFFIX, START_SUFFIX) or session == current:
             continue
         path = os.path.join(marks, name)
         try:
-            if time.time() - os.path.getmtime(path) > CLOSE_KEEP_SECONDS:
+            if time.time() - os.path.getmtime(path) > MARK_KEEP_SECONDS:
                 os.remove(path)
-                continue
-            settle_close(path, session, quiet_seconds=CLOSE_QUIET_SECONDS)
+            elif suffix == CLOSE_SUFFIX:
+                settle_close(path, session, quiet_seconds=CLOSE_QUIET_SECONDS)
+            else:
+                settle_start(path, marks, session)
         except (OSError, ValueError, KeyError, TypeError):
             # one unreadable mark must not hide the others
             continue
@@ -344,7 +449,10 @@ def on_session_start(payload: dict, transcript: str, marks: str) -> None:
     # a new conversation has no record yet when it starts
     if payload.get("source") == "resume" and os.path.isfile(transcript):
         mark_length(os.path.join(marks, payload["session_id"] + ".wake"), transcript)
-    settle_left_closes(marks, payload["session_id"])
+    session = payload["session_id"]
+    settle_left_marks(marks, session)
+    if transcript and not os.path.exists(os.path.join(marks, session)):
+        save_start_mark(os.path.join(marks, session + START_SUFFIX), payload, transcript)
 
 
 def on_stop(payload: dict, transcript: str, marks: str) -> None:
@@ -363,13 +471,11 @@ def on_stop(payload: dict, transcript: str, marks: str) -> None:
     if not os.path.exists(start_mark):
         open(start_mark, "w").close()
         opening, answers = read_answers(transcript, 0)
-        count = startup_answer_count([a["calls"] for a in answers], tier_reads(payload))
-        row = numbers(opening, answers, count) | {"cut": STARTUP_CUT, "parent": parent_tab()}
-        row["after_cut_context_tokens"] = context_of(answers[-1]) - row["context_tokens"] if answers else 0
-        if os.environ.get("AGENT_CHILD") == "1":
-            row["status_check"] = False
-        row |= {"turn_answers": len(answers), "turn_used_weighted": round(weighted(answers))}
+        row = startup_numbers(opening, answers, tier_reads(payload), parent_tab(), os.environ.get("AGENT_CHILD") == "1")
         write_row("startup", session, identity(payload), row)
+        # the first Stop wrote the startup row: nothing is left to pick up later
+        if os.path.exists(os.path.join(marks, session + START_SUFFIX)):
+            os.remove(os.path.join(marks, session + START_SUFFIX))
 
 
 def main() -> int:

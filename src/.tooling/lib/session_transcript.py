@@ -11,30 +11,36 @@
 
 from __future__ import annotations
 
-import glob
+import sys
 from pathlib import Path
 
-ACCOUNT_FOLDERS = ".claude*"
+from record_folders import record_folders, records_of
 
 
 def find_transcript(root: Path, home: Path, session_id: str | None) -> tuple[Path | None, str | None]:
     """今の session の記録と session id。 返り値 = (記録の path か None, session id か None)。"""
     if session_id:
-        hits = glob.glob(str(home / ACCOUNT_FOLDERS / "projects" / "*" / f"{session_id}.jsonl"))
+        hits = records_of(home, session_id)
         if hits:
-            return Path(hits[0]), session_id
+            return hits[0], session_id
     encoded = "-" + root.as_posix().strip("/").replace("/", "-")
-    hits = glob.glob(str(home / ACCOUNT_FOLDERS / "projects" / encoded / "*.jsonl"))
+    hits = [hit for folder in record_folders(home) for hit in (folder / encoded).glob("*.jsonl")]
     if not hits:
         return None, session_id
-    newest = max(hits, key=lambda hit: Path(hit).stat().st_mtime)
-    return Path(newest), Path(newest).stem
+    newest = max(hits, key=lambda hit: hit.stat().st_mtime)
+    return newest, newest.stem
 
 
 def machine_transcripts(home: Path) -> list[Path]:
     """この機械の全口座の全 session の記録。 link で同じ実体を指す物は 1 本 (= 最初に見えた綴り)。 名前順。 体 (sub-agent) の記録は含めない。"""
     seen: dict[Path, Path] = {}
-    for hit in sorted(glob.glob(str(home / ACCOUNT_FOLDERS / "projects" / "*" / "*.jsonl"))):
-        path = Path(hit)
+    for path in sorted(hit for folder in record_folders(home) for hit in folder.glob("*/*.jsonl")):
         seen.setdefault(path.resolve(), path)
     return sorted(seen.values())
+
+
+if __name__ == "__main__":
+    # shell の道具が使う口: <エージェントの folder> <session id か空> → 記録の path (無ければ何も出さない)
+    record, _ = find_transcript(Path(sys.argv[1]), Path.home(), sys.argv[2] or None)
+    if record:
+        print(record)

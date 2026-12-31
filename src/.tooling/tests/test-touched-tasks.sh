@@ -27,7 +27,7 @@ row_has() { grep -E -- "^$1" <<<"${out}" | grep -qF -- "$2"; }
 A="${T}/agent"
 mkdir -p "${A}/.tooling/session-end" "${A}/.tooling/lib"
 cp "${TOOLING}/session-end/extract-touched-tasks.py" "${TOOLING}/session-end/touched_tasks.py" "${A}/.tooling/session-end/"
-cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/shell_segments.py" "${A}/.tooling/lib/"
+cp "${TOOLING}/lib/client_openings.py" "${TOOLING}/lib/operator_words.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/record_folders.py" "${TOOLING}/lib/shell_segments.py" "${A}/.tooling/lib/"
 cat >"${T}/order.py" <<'PY'
 print(">Message from another session, relayed by the client")
 PY

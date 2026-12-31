@@ -2,7 +2,8 @@
 # Tests the commit hook a derived agent gets (.githooks/pre-commit) in a throwaway agent, called on what is staged as git
 # calls it: the agent's own steps in .githooks/pre-commit.repo run when the file exists and a failing one stops the
 # commit, the hook passes without the file, a file over the capacity it declares stops the commit (a file the commit
-# leaves out only warns), and an md the commit
+# leaves out is not looked at), the first checks run side by side and every red is shown (one red, two reds and a check
+# that was killed all stop the commit; an interrupted hook leaves no check running), and an md the commit
 # names that docs-check would turn red (no frontmatter, a rule statement in the negative) stops it too, while a red md the
 # commit does not name does not. A commit that stages .tooling runs only the tests the contract table names for it, side
 # by side: a red one stops the commit, one that has not finished within the gate's minute is deferred (the commit goes on,
@@ -85,7 +86,7 @@ git -C "${R}" -c user.name=test -c user.email=test@example.invalid commit -q --n
 echo two > "${R}/note.txt"
 hook note.txt
 check "an unstaged edit over its capacity in another file does not stop this commit" [ $? -eq 0 ]
-check "it is named as a warning" has "WARN"
+check "and the file it leaves out is not looked at" lacks "big.md"
 printf -- '---\ntitle: small\ncapacity: 1KB\n---\nshort\n' > "${R}/big.md"
 
 # --- the docs-check reds of the md a commit names
@@ -128,6 +129,101 @@ git -C "${R}" reset -q
 hook note.txt
 check "a commit with no md passes" [ $? -eq 0 ]
 check "and does not run the md check" lacks "docs-check:"
+git -C "${R}" reset -q
+
+# --- the first checks run side by side, and every red stops the commit ---------------------------------------------------
+git -C "${R}" reset -q
+CAPACITY="${R}/.tooling/startup/check-static-capacity.sh"
+MARKERS="${R}/.tooling/commit/check-conflict-markers.sh"
+cp "${MARKERS}" "${T}/markers.sh"
+good met met.md
+
+# each of the two waits for the other to have started: run one after the other, the first would give up
+meet() { # <my mark> <the other's mark>
+    printf '#!/bin/bash\ntouch "%s/%s"\nfor i in $(seq 100); do [ -e "%s/%s" ] && exit 0; sleep 0.1; done\necho "%s ran alone"\nexit 1\n' \
+        "${T}" "$1" "${T}" "$2" "$1"
+}
+meet repo markers > "${R}/.githooks/pre-commit.repo"
+meet markers repo > "${MARKERS}"
+hook met.md
+check "the agent's own step and the shared checks run side by side" [ $? -eq 0 ]
+printf 'exit 0\n' > "${R}/.githooks/pre-commit.repo"
+cp "${T}/markers.sh" "${MARKERS}"
+
+printf 'echo "the repo step refuses"\nexit 3\n' > "${R}/.githooks/pre-commit.repo"
+hook met.md
+check "one red stops the commit with its own status" [ $? -eq 3 ]
+check "and shows what it said" has "the repo step refuses"
+check "the other checks ran to their end" has "1 md named, no red"
+
+printf 'no frontmatter here\n' > "${R}/headless.md"
+hook headless.md
+check "two reds stop the commit with the status of the first step" [ $? -eq 3 ]
+check "the first red is shown" has "the repo step refuses"
+check "and so is the second" has "docs-check: headless.md"
+git -C "${R}" reset -q
+
+printf 'echo "half a line"\nkill -9 $$\n' > "${R}/.githooks/pre-commit.repo"
+hook met.md
+check "a step that is killed stops the commit" [ $? -eq 137 ]
+check "and the hook says it did not end" has "stopped by signal 9"
+printf 'exit 0\n' > "${R}/.githooks/pre-commit.repo"
+
+printf '#!/usr/bin/env bash\nkill -9 $$\n' > "${CAPACITY}"
+hook met.md
+check "a killed capacity check stops the commit" [ $? -ne 0 ]
+check "and is not read as green" has "static_capacity: did not finish"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${CAPACITY}"
+
+cp "${R}/.tooling/docs-check/docs-scan.py" "${T}/docs-scan.py"
+printf 'def named_rows(*arguments):\n    raise OSError("the scan broke")\n' > "${R}/.tooling/docs-check/docs-scan.py"
+hook met.md
+check "a scan that breaks stops the commit" [ $? -ne 0 ]
+check "and is named" has "docs-scan.py: did not finish (OSError: the scan broke)"
+printf 'import os\n\ndef named_rows(*arguments):\n    os.kill(os.getpid(), 9)\n' > "${R}/.tooling/docs-check/docs-scan.py"
+hook met.md
+check "a document check killed half way stops the commit" [ $? -eq 137 ]
+cp "${T}/docs-scan.py" "${R}/.tooling/docs-check/docs-scan.py"
+
+# Ctrl-C reaches the hook's process group only; the checks sit in groups of their own, and the hook has to end them
+printf 'sleep 60 &\necho $! > "%s/sleeper"\nwait\n' "${T}" > "${R}/.githooks/pre-commit.repo"
+interrupted() { # <signal>: send it to the hook's process group, and see that the hook fails and its check is gone
+    rm -f "${T}/sleeper"
+    python3 -I - "${R}" "${T}/sleeper" "$1" <<'PY'
+import os, signal, subprocess, sys, time
+root, note, name = sys.argv[1:]
+hook = subprocess.Popen(["bash", ".githooks/pre-commit"], cwd=root, start_new_session=True,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def wait_until(is_done):
+    for _ in range(200):
+        if is_done():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def is_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+assert wait_until(lambda: os.path.exists(note) and os.path.getsize(note)), "the step never started"
+with open(note) as written:
+    sleeper = int(written.read())
+os.killpg(hook.pid, getattr(signal, "SIG" + name))
+assert hook.wait(timeout=10) != 0, "the hook passed"
+assert wait_until(lambda: not is_alive(sleeper)), f"a check is still running: {sleeper}"
+PY
+}
+for signal in INT TERM HUP; do
+    check "a hook sent ${signal} fails and leaves no check running" interrupted "${signal}"
+done
+printf 'exit 0\n' > "${R}/.githooks/pre-commit.repo"
 git -C "${R}" reset -q
 
 # --- the tests a .tooling change selects ------------------------------------------------------------------------------

@@ -5,6 +5,8 @@ file にも時計にも触らない判定だけの file で、呼ぶのは work/
 数えずに本数だけを出す。状態は単位の始まりと終わりの記録 (lib/unit_runs.py) の最後の行で決める (無い = 始めていない、
 始まり = 走っている、終わり = 終わった)。実績は 7 日枠の % (呼ぶ側が測って渡す。ドルは扱わない)。上限としてしか言えない実績と、
 それを含む計には「≤」を付ける。
+表に `Deck の行` の列が在れば、そこで `帳面#番号` と名指した Deck の行の見積もりと実績 (頭と子の和) を単位ごとに並べる。
+値の欠けた和は「無し」にし、0 で埋めない。
 """
 
 import re
@@ -30,6 +32,11 @@ STATE_DONE = "終わった"
 DRIFT_LIMIT = 2.0
 DRIFT_MARK = "⚠"
 PCT_UNKNOWN = "% に直せない"
+COLUMN_DECK_ROWS = "Deck の行"
+DECK_ROW = re.compile(r"([A-Za-z0-9_-]+)#(\d+)")
+DECK_ESTIMATE_FIELDS = ("estimate_head_pct", "estimate_children_pct")
+DECK_ACTUAL_FIELDS = ("actual_head_pct", "actual_children_pct")
+NO_VALUE = "無し"
 TITLE_ENDS = re.compile(r"[。(（]")
 FENCE = re.compile(r"^\s*(```|~~~)")
 
@@ -41,6 +48,7 @@ class CostUnit:
     unit_id: str
     title: str
     estimate_pct: float
+    deck_rows: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -66,7 +74,9 @@ def read_units(text: str) -> tuple[list[CostUnit], int]:
             unreadable += 1
             continue
         title = TITLE_ENDS.split(cell(cells, columns, COLUMN_BODY), 1)[0].strip()[:TITLE_MAX_CHARS]
-        units.append(CostUnit(unit_id, title, float(estimate.group(1))))
+        named = DECK_ROW.findall(cell(cells, columns, COLUMN_DECK_ROWS))
+        deck_rows = tuple(dict.fromkeys(f"{book}#{number}" for book, number in named))
+        units.append(CostUnit(unit_id, title, float(estimate.group(1)), deck_rows))
     return units, unreadable
 
 
@@ -90,14 +100,62 @@ def drift_ratios(units: list[CostUnit], states: dict[str, str], actuals: dict[st
     return ratios
 
 
+def deck_books(units: list[CostUnit]) -> list[str]:
+    """単位が名指した行の帳面 (名前の順。名指しが無ければ空)。"""
+    return sorted({row.split("#", 1)[0] for unit in units for row in unit.deck_rows})
+
+
+def deck_drift_lines(units: list[CostUnit], rows: dict[str, dict], failure: str = "") -> list[str]:
+    """名指した Deck の行の、単位ごとの 見積もり・実績・実績 ÷ 見積もり (2 倍超に印)。`rows` は `帳面#番号` で引く行、
+    `failure` は一覧を引けなかった理由。"""
+    head = "Deck の行のずれ"
+    if not any(unit.deck_rows for unit in units):
+        return [f"{head}: {NO_VALUE} (単位の表の `{COLUMN_DECK_ROWS}` の欄に `帳面#番号` を書いた単位が無い)"]
+    if failure:
+        return [f"{head}: {NO_VALUE} (Deck の一覧を引けない: {failure})"]
+    lines = [f"{head} (単位ごと。7 日枠の % は頭と子の和。実績 ÷ 見積もり が {DRIFT_LIMIT:g} 倍を超えた物に {DRIFT_MARK}):"]
+    compared = over = 0
+    for unit in units:
+        name = f"  {unit.unit_id} {'・'.join(unit.deck_rows)}".rstrip()
+        absent = [row for row in unit.deck_rows if row not in rows]
+        if not unit.deck_rows:
+            lines.append(f"{name}: {NO_VALUE} (行の名指しが無い)")
+        elif absent:
+            lines.append(f"{name}: {NO_VALUE} (一覧に無い行: {'・'.join(absent)})")
+        else:
+            named = [rows[row] for row in unit.deck_rows]
+            estimate, actual = _deck_sum(named, DECK_ESTIMATE_FIELDS), _deck_sum(named, DECK_ACTUAL_FIELDS)
+            line = f"{name}: 見積もり {_deck_text(estimate)}・実績 {_deck_text(actual)}"
+            if estimate and actual is not None:
+                compared += 1
+                is_over = actual / estimate > DRIFT_LIMIT
+                over += is_over
+                line += f"・{actual / estimate:.2f} 倍{' ' + DRIFT_MARK if is_over else ''}"
+            lines.append(line)
+    lines.append(f"  超えた {over} 本 / 比べられた {compared} 本")
+    return lines
+
+
+def _deck_sum(rows: list[dict], fields: tuple[str, ...]) -> float | None:
+    """行の欄の和。1 つでも値が無ければ None (欠けを 0 として足さない)。"""
+    values = [row.get(field) for row in rows for field in fields]
+    return None if any(value is None for value in values) else sum(values)
+
+
+def _deck_text(value: float | None) -> str:
+    return NO_VALUE if value is None else f"{value:.2f}%"
+
+
 def cost_lines(
-    units: list[CostUnit], unreadable: int, states: dict[str, str], actuals: dict[str, Actual], cap_line: str
+    units: list[CostUnit], unreadable: int, states: dict[str, str], actuals: dict[str, Actual], cap_line: str,
+    deck: list[str],
 ) -> list[str]:
-    """単位ごとの 1 行・計・上限までの残り (`cap_line` をそのまま)・見積もりのずれ・読めなかった行の数を、この順に返す。"""
+    """単位ごとの 1 行・計・上限までの残り (`cap_line` をそのまま)・見積もりのずれ・Deck の行のずれ (`deck` をそのまま)・読めなかった行の数を、この順に返す。"""
     lines = [_unit_line(unit, states.get(unit.unit_id, STATE_NOT_STARTED), actuals.get(unit.unit_id)) for unit in units]
     lines.append(_total_line(units, states, actuals))
     lines.append(cap_line)
     lines.append(_drift_line(drift_ratios(units, states, actuals)))
+    lines.extend(deck)
     lines.append(f"読めなかった行: {unreadable} 行 (単位が空か、見積もりに % が無い行は数えていない)")
     return lines
 

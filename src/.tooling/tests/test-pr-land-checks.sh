@@ -74,7 +74,8 @@ times="$(hourly FAKE_CHECKS='[{"name":"gates","bucket":"pending"}]' FAKE_ERROR=)
 check "既定の間隔では、 検査を 1 時間待っても gh を呼ぶのは 300 回以下 (${times} 回)" "$([ "${times}" -gt 20 ] && [ "${times}" -le 300 ]; echo $?)"
 times="$(hourly FAKE_PASS=1 FAKE_GOING=1 FAKE_ERROR=)"
 check "載った検査が通って run を待つ間も 300 回以下 (${times} 回)" "$([ "${times}" -gt 20 ] && [ "${times}" -le 300 ]; echo $?)"
-check "最初の 1 分は短い間隔で見る (最初の間隔 $(head -1 "${WORK}/slept") 秒)" "$([ "$(head -1 "${WORK}/slept")" -le 5 ]; echo $?)"
+longest="$(awk '{ if (at < 180 && $1 > most) most = $1; at += $1 + 1 } END { print most + 0 }' "${WORK}/slept")"
+check "最初の 3 分は 5 秒以下の間隔で見る (一番長い間隔 ${longest} 秒)" "$([ "${longest}" -ge 1 ] && [ "${longest}" -le 5 ]; echo $?)"
 
 if [ "${fails}" -eq 0 ]; then
     echo "PASS: ${cases} cases"

@@ -15,13 +15,14 @@ file を引数で渡すと、その file だけを検査する (worktree の中�
 """
 import re
 import sys
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from md_fences import fence_states  # noqa: E402
 from skill_files import skill_files  # noqa: E402
-from tier_paths import tier_files, tier_folders  # noqa: E402
+from tier_paths import holding_tiers, tier_folders  # noqa: E402
 
 ASIDE = re.compile(r"[(（]=\s")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)")
@@ -32,11 +33,13 @@ TIER_GLOBS = ("rules/always.md",)
 
 
 
-def rule_files() -> list[Path]:
+def rule_files(tiers: Sequence[Path] | None = None) -> list[Path]:
+    """検査する file。 `tiers` は見る段 (省くと全部の段)。"""
+    folders = tier_folders(ROOT) if tiers is None else tiers
     keep = set()
     found = [p for pat in GLOBS for p in ROOT.glob(pat)]
-    found += [p for pat in TIER_GLOBS for p in tier_files(ROOT, pat)]
-    found += [p for folder in [ROOT, *tier_folders(ROOT)] for p in skill_files(folder)]
+    found += [p for pat in TIER_GLOBS for folder in folders for p in sorted(folder.glob(pat))]
+    found += [p for folder in [ROOT, *folders] for p in skill_files(folder)]
     for p in found:
         inner = p.relative_to(ROOT).parts
         if any(seg.startswith("_") for seg in inner):
@@ -86,16 +89,29 @@ def selftest() -> int:
     return 0 if ok else 1
 
 
+def row_of(f: Path, shown: Path) -> list[tuple[str, str]]:
+    """file 1 本の (path, message)。 言い足しが無ければ空。"""
+    lines = aside_lines(f.read_text(encoding="utf-8"))
+    if not lines:
+        return []
+    head = ", ".join(str(n) for n in lines[:5]) + (" ほか" if len(lines) > 5 else "")
+    return [(shown.as_posix(), f"(= …) の言い足しが {len(lines)} 行 (行 {head}): 役割の分かる文に書き直す")]
+
+
+def findings(only: Collection[str] | None = None) -> list[tuple[str, str]]:
+    """違反ごとの (path, message)。 `only` (根からの相対) を渡すと、 検査する file のうちその物だけを見て、 ほかの段は歩かない。"""
+    tiers = None if only is None else holding_tiers(ROOT, only)[0]
+    files = [(f, f.relative_to(ROOT)) for f in rule_files(tiers)]
+    return [row for f, rel in files if only is None or rel.as_posix() in only for row in row_of(f, rel)]
+
+
 def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
     named = [Path(a) for a in sys.argv[1:] if not a.startswith("--")]
-    for f in named or rule_files():
-        lines = aside_lines(f.read_text(encoding="utf-8"))
-        if lines:
-            rel = f if named else f.relative_to(ROOT)
-            head = ", ".join(str(n) for n in lines[:5]) + (" ほか" if len(lines) > 5 else "")
-            print(f"{rel}\t(= …) の言い足しが {len(lines)} 行 (行 {head}): 役割の分かる文に書き直す")
+    rows = [row for f in named for row in row_of(f, f)] if named else findings()
+    for path, message in rows:
+        print(f"{path}\t{message}")
     return 0
 
 

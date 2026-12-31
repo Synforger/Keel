@@ -1,26 +1,30 @@
 """使用量の元になる記録を読む: 7 日枠の行、会話の記録の応答ごとの量、会話がどのタブの物か、別の機械の名前と口座の $。
 
-読むだけで何も書かない。呼ぶのは work/plan_run.py。中身の文は読まず、usage の数と model と時刻とタブの題と応答・session の id だけを取る。
+書くのは、会話の記録の行の控え (lib/usage_rows_store.py) だけ。呼ぶのは work/plan_run.py。中身の文は読まず、usage の数と model と時刻とタブの題と応答・session の id だけを取る。
 量は model ごとの API の単価で $ に直す (lib/usage_cost.py。単価の表は呼ぶ側が渡す)。
 タブが口座を切り替えると、会話の記録は切り替え先の口座の根へ別の session の file として写り、同じ応答が 2 本以上の file に入る。
 応答は message の id で 1 回だけ数え、どの file の物にするかは `_home_of` が決める。
 読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
 同じ process が窓を変えて何度も読む (7 日枠の計画ごと・物差しの窓ごと) ので、会話の記録 1 本の応答の行は、file の更新時刻と大きさが
-変わらない間 `_ROWS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。7 日枠の行の file (`load_limit_rows`) も同じ。
+変わらない間 `_GROUPS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。次の process は disk の控えを読み、版が変わった記録だけを
+読み直す。7 日枠の行の file (`load_limit_rows`) は process の中だけで覚える。
 会話の記録の行の大半は assistant の行でないので、そうでないと言い切れる行は JSON に解析しない (`_may_be_assistant`)。
 """
 
-import glob
 import json
+import math
 import os
 import subprocess
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from client_config import load_client_config
 from client_tabs import client_tabs
+from record_folders import record_folders
+import usage_rows_store
 from usage_cost import CACHE_WRITE_FIELDS, TOKEN_FIELDS, PriceTable, message_cost, token_count
 
 AGENT_MARK = "-agents-"
@@ -37,8 +41,9 @@ CLIENT_CONFIG_ENV = "USAGE_COST_CLIENT_CONFIG"
 #: client の設定で、別の機械の名前を鍵に持つ表の名前
 CLIENT_PEERS_KEY = "agent_message_peers"
 
-#: 会話の記録 1 本の assistant の行 (欄の名前は `_Row`) を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。process の中だけで生きる
-_ROWS_BY_FILE: dict[str, tuple[tuple[int, int], list["_Row"]]] = {}
+#: 会話の記録 1 本の assistant の行のまとまり (`usage_rows_store.Group`) を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。
+#: process の中だけで生きる
+_GROUPS_BY_FILE: dict[str, tuple[tuple[int, int], list[usage_rows_store.Group]]] = {}
 #: 7 日枠の行の file を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。process の中だけで生きる
 _LIMIT_ROWS: dict[str, tuple[tuple[int, int], list[dict]]] = {}
 
@@ -87,14 +92,6 @@ class _Answer:
     model: str
     usage: dict
     producer: str
-
-
-@dataclass(frozen=True)
-class _Row:
-    """会話の記録の assistant の行 1 本。`raw_id` は記録のままの message の id で、無い行は None (同じ応答の行を 1 つに数える判定が使う)。"""
-
-    raw_id: str | None
-    answer: _Answer
 
 
 def platform_root() -> str:
@@ -191,45 +188,71 @@ def load_session_uses(
     単価の表に無い model の応答は $ に入れず、その token の数を `unpriced_tokens` に数える。
 
     口座は記録の根で決まる (`account_roots` は 口座 → 根の folder。folder の名前では分けられない)。
-    口座の記録の folder が link で同じ実体を指す時は 1 本に数える。2 本以上の file が持つ応答は 1 本にだけ数え、
-    写しの応答しか無い file は会話に数えない。
+    口座どうしが 1 つの記録の folder を分け合う (link で同じ実体を指す) 時は、根では決まらないので、応答ごとに `_account_among`
+    で決め、口座を移った会話は口座ごとに 1 件ずつ返す。2 本以上の file が持つ応答は 1 本にだけ数え、写しの応答しか無い
+    file は会話に数えない。
     """
+    usage_rows_store.remove_expired(platform_root())
     table = _tab_table()
     roots = account_roots or {}
     records: dict[str, list[_Answer]] = {}
-    seen_files: set[str] = set()
-    for path in sorted(glob.glob(os.path.expanduser("~/.claude*/projects/*/*.jsonl"))):
-        real = os.path.realpath(path)
-        if real in seen_files or os.path.getmtime(path) < since:
-            continue
-        seen_files.add(real)
-        records[path] = _answers(path, since, until)
+    for path in sorted(str(record) for folder in record_folders(Path.home()) for record in folder.glob("*/*.jsonl")):
+        if os.path.getmtime(path) >= since:
+            records[path] = _answers(path, since, until)
     homes = _homes(records, roots)
+    sharing = _sharing_accounts(roots)
+    places = _session_places({_session_of(path) for path in records}) if sharing else {}
     uses: list[SessionUse] = []
     for path, answers in records.items():
         mine = [answer for answer in answers if homes.get(answer.message_id, path) == path]
         if not mine:
             continue
-        cost, unpriced_tokens, cost_by_model = _priced(mine, prices)
         session = _session_of(path)
         entry = table.get(session, {})
-        uses.append(
-            SessionUse(
-                session=session,
-                account=_account_of(path, roots),
-                agent=_agent_of(os.path.basename(os.path.dirname(path))),
-                tab=entry.get("tab", ""),
-                title=entry.get("title", ""),
-                tier=entry.get("tier", ""),
-                is_child=bool(entry.get("child")),
-                answers=len(mine),
-                cost=cost,
-                unpriced_tokens=unpriced_tokens,
-                cost_by_model=cost_by_model,
-                parent_tab=entry.get("parent", ""),
+        rooted = _account_of(path, roots)
+        by_account: dict[str, list[_Answer]] = defaultdict(list)
+        for answer in mine:
+            by_account[_account_among(sharing, rooted, places.get(session, []), answer.at)].append(answer)
+        for account, part in by_account.items():
+            cost, unpriced_tokens, cost_by_model = _priced(part, prices)
+            uses.append(
+                SessionUse(
+                    session=session,
+                    account=account,
+                    agent=_agent_of(os.path.basename(os.path.dirname(path))),
+                    tab=entry.get("tab", ""),
+                    title=entry.get("title", ""),
+                    tier=entry.get("tier", ""),
+                    is_child=bool(entry.get("child")),
+                    answers=len(part),
+                    cost=cost,
+                    unpriced_tokens=unpriced_tokens,
+                    cost_by_model=cost_by_model,
+                    parent_tab=entry.get("parent", ""),
+                )
             )
-        )
     return uses
+
+
+def _sharing_accounts(account_roots: dict[str, str]) -> set[str]:
+    """記録の folder を、ほかの口座と 1 つの実体で分け合っている口座の名前。"""
+    holders: dict[str, set[str]] = defaultdict(set)
+    for account, root in account_roots.items():
+        folder = os.path.join(os.path.expanduser(root), "projects")
+        if os.path.isdir(folder):
+            holders[os.path.realpath(folder)].add(account)
+    return {account for accounts in holders.values() if len(accounts) > 1 for account in accounts}
+
+
+def _account_among(sharing: set[str], rooted: str, rows: list[tuple[float, str]], at: float) -> str:
+    """応答 1 つの口座。`rooted` は記録の根の口座で、分け合っていない口座ならそれに決まる。
+
+    分け合う口座は、その会話の 7 日枠の行のうち時刻 `at` に一番近い物の口座にする。行の無い会話 (端末の画面を持たない
+    呼び出しは行を書かない) は口座を言う記録が無いので、folder の実体を持つ口座に数える。
+    """
+    if rooted not in sharing:
+        return rooted
+    return _nearest_account([[row for row in rows if row[1] in sharing]], at, math.inf) or rooted
 
 
 def client_peer() -> PeerChoice:
@@ -285,28 +308,43 @@ def _answers(path: str, since: float, until: float | None) -> list[_Answer]:
     """会話の記録 1 本の、`since` から `until` までの応答。同じ応答の行が何本在っても 1 つ。読めない file は空。"""
     answers: list[_Answer] = []
     seen: set[str | None] = set()
-    for row in _rows_of(path):
-        if row.raw_id in seen:
+    for message_id, model, usage, producer, stamps in _groups_of(path):
+        if message_id in seen:
             continue
-        if row.answer.at < since or (until is not None and row.answer.at >= until):
+        at = next((stamp for stamp in stamps if stamp >= since and (until is None or stamp < until)), None)
+        if at is None:
             continue
-        seen.add(row.raw_id)
-        answers.append(row.answer)
+        seen.add(message_id)
+        answers.append(_Answer(message_id or "", at, model, usage, producer))
     return answers
 
 
-def _rows_of(path: str) -> list[_Row]:
-    """会話の記録 1 本の assistant の行を、file の順のまま全部返す。更新時刻と大きさが前に読んだ時と同じなら、読み直さず覚えた物を返す。
-    読めない file は空 (覚えない)。"""
+def _groups_of(path: str) -> list[usage_rows_store.Group]:
+    """会話の記録 1 本の assistant の行を、file の順のまま、時刻だけが違って続く行を 1 つにまとめて返す。
+    更新時刻と大きさが前に読んだ時と同じなら、記録を開かずに、覚えた物か disk の控えを返す。読めない file は空 (覚えない)。"""
     try:
         info = os.stat(path)
     except OSError:
         return []
     version = (info.st_mtime_ns, info.st_size)
-    kept = _ROWS_BY_FILE.get(path)
+    kept = _GROUPS_BY_FILE.get(path)
     if kept is not None and kept[0] == version:
         return kept[1]
-    rows: list[_Row] = []
+    record = os.path.realpath(path)
+    groups = usage_rows_store.load(platform_root(), record, version)
+    if groups is None:
+        groups = _read_groups(path)
+        if groups is None:
+            return []
+        # 版は読む前に取った物なので、読む間に伸びた記録は次に版が合わず、読み直される
+        usage_rows_store.save(platform_root(), record, version, groups)
+    _GROUPS_BY_FILE[path] = (version, groups)
+    return groups
+
+
+def _read_groups(path: str) -> list[usage_rows_store.Group] | None:
+    """会話の記録を読んで行のまとまりにする。読めない file は None。"""
+    groups: list[usage_rows_store.Group] = []
     try:
         with open(path, "rb") as handle:
             for line in handle:
@@ -319,12 +357,15 @@ def _rows_of(path: str) -> list[_Row]:
                 message = row.get("message") or {}
                 if row.get("type") != "assistant":
                     continue
-                rows.append(_Row(message.get("id"), _Answer(message.get("id") or "", _epoch(row.get("timestamp")), message.get("model") or "",
-                                                            _priced_fields(message.get("usage") or {}), row.get("session_id") or "")))
+                head = [message.get("id"), message.get("model") or "", _priced_fields(message.get("usage") or {}), row.get("session_id") or ""]
+                stamp = _epoch(row.get("timestamp"))
+                if groups and groups[-1][:4] == head:
+                    groups[-1][4].append(stamp)
+                else:
+                    groups.append([*head, [stamp]])
     except OSError:
-        return []
-    _ROWS_BY_FILE[path] = (version, rows)
-    return rows
+        return None
+    return groups
 
 
 def _may_be_assistant(line: bytes) -> bool:
@@ -410,13 +451,17 @@ def _session_places(sessions: set[str]) -> dict[str, list[tuple[float, str]]]:
 
 def _account_at(places: dict[str, list[tuple[float, str]]], sessions: set[str], at: float) -> str:
     """`sessions` のどれかが時刻 `at` に居た口座: 時刻が一番近い行の物。`LIMIT_ROW_REACH_S` より近い行が無ければ空。"""
+    return _nearest_account([places.get(session, []) for session in sessions], at, LIMIT_ROW_REACH_S)
+
+
+def _nearest_account(rows_by_session: list[list[tuple[float, str]]], at: float, reach: float) -> str:
+    """会話ごとの (時刻, 口座) の行 (時刻の順) のうち、`at` に一番近い物の口座。`reach` 秒より離れた行しか無ければ空。"""
     near: list[tuple[float, str]] = []
-    for session in sessions:
-        rows = places.get(session, [])
+    for rows in rows_by_session:
         index = bisect_left(rows, (at, ""))
         near.extend((abs(stamp - at), account) for stamp, account in rows[max(index - 1, 0):index + 1])
     distance, account = min(near, default=(0.0, ""))
-    return account if distance <= LIMIT_ROW_REACH_S else ""
+    return account if distance <= reach else ""
 
 
 def _session_of(path: str) -> str:

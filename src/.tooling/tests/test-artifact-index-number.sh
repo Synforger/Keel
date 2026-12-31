@@ -21,7 +21,7 @@ check() { # <説明> <コマンド...>
 AGENT="${T}/agent"
 mkdir -p "${AGENT}/.tooling/session-end" "${AGENT}/.tooling/lib" "${T}/home"
 cp "${TOOLING}/session-end/extract-artifact-index.sh" "${AGENT}/.tooling/session-end/"
-cp "${TOOLING}/lib/guard-may-write.py" "${AGENT}/.tooling/lib/"
+cp "${TOOLING}/lib/guard-may-write.py" "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/record_folders.py" "${AGENT}/.tooling/lib/"
 git -C "${AGENT}" init -q
 today="$(date '+%Y-%m-%d')"
 DAY="${AGENT}/journal/${today}"

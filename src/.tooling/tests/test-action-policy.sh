@@ -35,8 +35,8 @@ check "ok でない行の決まりは出す" grep -q 'remote_sync BEHIND ->' <<<
 check "FAIL のある docs-check の決まりは出す" grep -q 'docs-check FAIL >= 1' <<< "${out}"
 check "ok の行の決まりは出さない" bash -c '! grep -q "claude_settings drifted" <<< "$1"' _ "${out}"
 
-out="$(run 'guard_deploy: STALE (clone 1 behind origin/develop)' 'peer(home): DOWN 2h (3 messages wait)' 'pages_orphans: 2 (雛形だけ 2: ses_a ses_b)')"
-check "決まりの {root} はエージェントの folder を ~ の形で埋める" grep -q 'bash ~/agent/.tooling/distribute/guard-update.sh' <<< "${out}"
+out="$(run 'remote_sync: BEHIND 3' 'peer(home): DOWN 2h (3 messages wait)' 'pages_orphans: 2 (雛形だけ 2: ses_a ses_b)')"
+check "決まりの {root} はエージェントの folder を ~ の形で埋める" grep -q 'python3 ~/agent/.tooling/lib/take_in.py' <<< "${out}"
 check "peer( の行も頭で当てる" grep -q 'peer(<name>) DOWN' <<< "${out}"
 check "0 でない pages_orphans は出す" grep -q 'pages_orphans >= 1' <<< "${out}"
 

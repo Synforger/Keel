@@ -4,8 +4,8 @@
 # =============================================================================
 #   bash <エージェントの repo>/.tooling/distribute/guard-update.sh
 #
-# 番人 (= guard-dispatcher) を直した後、 もう 1 台の PC で追いつく時、 起動時の点検が guard_deploy STALE を
-# 出した時に流す。 session の中からでも流せる。
+# 番人 (= guard-dispatcher) を直した後、 もう 1 台の PC で追いつく時、 自動の更新 (= 検査の通った版だけを進める)
+# が動かない時に流す。 session の中からでも流せる。
 # 1. エージェントの repo を取り込む (= fetch の後に `lib/take_in.py` の merge。 追う branch の無い repo は飛ばす。 ほかの git の index の
 #    lock は消えるまで待つ)
 # 2. 番人の clone を develop に揃えて導入し直す (= bootstrap。 番人は clone から直接動くので clone は develop に留める。

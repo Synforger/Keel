@@ -8,7 +8,7 @@
   parent_hands: <階層> 7d head read/search/test <n> of <m> calls (<p>%; read <r> search <s> test <t>) / child units <k> / turns at 12+ <u> (<c> calls)
     m          頭の会話の道具の呼びの全部 (= 7 日の窓の内)。 0 の時の割合は none
     child units  その間に `tabs new` で立てた子の数
-    turns at   起動の turn を除いて、 読む・探す・試験が `HAND_LIMIT` に届いた turn の数とその呼びの数 (= hook の `[hands]` の行が出た turn)
+    turns at   起動の turn を除いて、 読む・探す・試験が `HAND_LIMIT` に届いた turn の数とその呼びの数 
 
 数えの判定は `lib/parent_hands.py`、 記録の読みは `lib/parent_hands_store.py`。
 

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""操作者が問うた発話と、 分からないや手を止めろと言った発話に印を置く hook の入口 (= 止めるのは `answer_only_gate.py`)。
+"""操作者が手を止めろと言った発話に印を置く hook の入口 (= 止めるのは `answer_only_gate.py`)。
 
 `templates/claude-parent.json` の UserPromptSubmit と Stop から呼ぶ。 UserPromptSubmit では payload の `prompt` を `lib/answer_only.py` で判定し、
-答えだけを求める発話なら印 (= 発話の語) を置き、 操作者の別の発話は印を外す。 手を止めろと言う語の印は次の操作者の発話まで持ち続ける。
+手を止めろと言う語 (`HOLDING`) が在れば印 (= その語) を置き、 操作者の別の発話は印を外す。 問いの記号や分からないの語だけの発話では置かない。
 別のタブの連絡と client の封筒は操作者の発話でないので印に触らず、 client の締めの頼みだけはその turn を通す。
-turn の終わりの Stop は、 その turn だけの印を外さずに `prompt_id` を書く: ほかの Stop の hook は並んで走るので、 差し戻すかはここから見えず、
-差し戻しで続く turn は同じ id を持ち、 別のタブの連絡や裏の命令の知らせで開く次の turn は新しい id を持つ。
+Stop は、 締めの turn の通し札にその turn の `prompt_id` を書く。
 読めない入力は黙って通す (= fail-open)。 試験は tests/test-answer-only-gate.sh。 外す時は `templates/claude-parent.json` のこの 2 行を消す。
 """
 import json
@@ -14,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from answer_only import answer_only_words, is_holding  # noqa: E402
+from answer_only import answer_only_words, holding_words  # noqa: E402
 from answer_only_store import AnswerOnlyStore  # noqa: E402
 from operator_words import is_close_request, prompt_words  # noqa: E402
 
@@ -27,15 +26,13 @@ def main() -> int:
             return 0
         store = AnswerOnlyStore()
         if payload.get("hook_event_name") == "Stop":
-            store.keep_for_prompt(session, payload.get("prompt_id") or "")
+            store.keep_closing_for_prompt(session, payload.get("prompt_id") or "")
             return 0
         prompt = payload.get("prompt") or ""
         if prompt_words(prompt) is not None:
-            words = answer_only_words(prompt)
-            if is_holding(words):
+            words = holding_words(answer_only_words(prompt))
+            if words:
                 store.hold(session, words)
-            elif words:
-                store.mark(session, words)
             else:
                 store.clear(session)
         if is_close_request(prompt):

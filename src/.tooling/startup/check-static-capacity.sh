@@ -14,9 +14,14 @@
 #
 # 呼び出し元:
 #   - .tooling/startup/startup-status.sh  (= 起動時の 1 行 summary。 引数なし)
-#   - .githooks/pre-commit                (= 超過したまま commit させない。 `--commit` を付ける)
+#   - .tooling/commit/check_staged_docs.py (= commit の検査。 `--commit --only <stage した path>...` で、 超過したまま commit させない)
 #   - .tooling/docs-check/docs-check.sh   (= 引数なしの出力の `  - <階層>: …` 行を FAIL にする)
 #   - .tooling/session-end/close-push.sh  (= 締めの push の前。 `--commit --tier <締めるタブの階層>` を付ける)
+#
+# `--only <path>...` (= 最後に置く) は、 名指した file が数える file (CLAUDE.md・load.txt・profile と shared の行の
+# file・rules/always.md・_README.md・SKILL.md) の時に、 その file が入る段だけを量る。 全部の段は歩かず、 入口の番人へも
+# 訊かないので、 読んでよい段の file だけを渡すのは呼ぶ側。 数える file が 1 つも無ければ何も量らずに exit 0。
+# 超過が無ければ何も出さない (= 全部の段を見た後の OK の行は、 見ていない段の分まで言うことになるため)。
 #
 # 超過が 1 つでもあれば exit 1。 ただし `--commit` の時は、 この repo の git に載らない階層 (= `git check-ignore`
 # で無視される folder) の超過を `WARN <階層>: …` の 1 行にして数えない。 その階層を直せるのはその階層のタブだけで、
@@ -29,10 +34,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 commit_mode=0
 own_tier=""
+only_mode=0
+only_files=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --commit) commit_mode=1 ;;
         --tier) own_tier="${2:-}"; shift ;;
+        --only) only_mode=1; shift; only_files=("$@"); break ;;
     esac
     shift
 done
@@ -99,12 +107,47 @@ while IFS= read -r listed; do
     [ -n "$listed" ] && parent_files+=("$listed")
 done <<<"${profile_list}"$'\n'"${shared_list}"
 parent_files+=(rules/always.md)
-parent_size=$(sum_files "${parent_files[@]}")
-if [ "$parent_size" -gt "$PARENT_LIMIT" ]; then
-    record_overflow "agent parent" "${parent_size} B > ${PARENT_LIMIT} B" ""
-    overflow_files+=("${parent_files[@]}")
+
+# `--only` の path が、 量る段を決める。 段の綴りは lib/tier_paths.py の文法 (`_`・`.` 始まりは段でない)
+TIER_FILE='^(tiers/[^_./][^/]*(/tiers/[^_./][^/]*)*)/(_README\.md|rules/always\.md|\.claude/skills/[^/]+/SKILL\.md)$'
+PARENT_SKILL='^\.claude/skills/[^/]+/SKILL\.md$'
+
+is_parent_file() {
+    local listed
+    [[ "$1" =~ $PARENT_SKILL ]] && return 0
+    for listed in load.txt "${parent_files[@]}"; do
+        [ "$1" = "$listed" ] && return 0
+    done
+    return 1
+}
+
+# 量る段を 1 行ずつ (= `--only` が無ければ全部の段)
+measured_tiers() {
+    local f
+    if [ "$only_mode" -eq 0 ]; then
+        python3 .tooling/lib/tier_paths.py
+        return
+    fi
+    for f in ${only_files[@]+"${only_files[@]}"}; do
+        if [[ "$f" =~ $TIER_FILE ]]; then echo "${BASH_REMATCH[1]}"; fi
+    done | LC_ALL=C sort -u
+}
+
+measure_parent=1
+if [ "$only_mode" -eq 1 ]; then
+    measure_parent=0
+    for f in ${only_files[@]+"${only_files[@]}"}; do
+        if is_parent_file "$f"; then measure_parent=1; break; fi
+    done
 fi
-check_skills "agent parent" "" "$SKILLS_PARENT_LIMIT"
+if [ "$measure_parent" -eq 1 ]; then
+    parent_size=$(sum_files "${parent_files[@]}")
+    if [ "$parent_size" -gt "$PARENT_LIMIT" ]; then
+        record_overflow "agent parent" "${parent_size} B > ${PARENT_LIMIT} B" ""
+        overflow_files+=("${parent_files[@]}")
+    fi
+    check_skills "agent parent" "" "$SKILLS_PARENT_LIMIT"
+fi
 
 # 何段続いても全部の段 (= 階層の列挙は tier_paths.py が 1 か所で持つ)。 上限は深さで選び、 根の直下の段が
 # PROJECT、 その下は何段目でも SUBPROJECT。 表示名は階層の path そのまま (= 持ち主の振り分け
@@ -126,7 +169,7 @@ while IFS= read -r tier; do
         is_untracked_tier "$t_dir" || overflow_files+=("${t_files[@]}")
     fi
     check_skills "$tier" "$t_dir" "$t_skills_limit"
-done < <(python3 .tooling/lib/tier_paths.py)
+done < <(measured_tiers)
 
 # bash 3.2 は set -u の下で空配列の展開を unbound と見なすので、 在る時だけ展開する
 for w in ${warns[@]+"${warns[@]}"}; do echo "$w"; done
@@ -142,6 +185,7 @@ if [ "${#overflows[@]}" -gt 0 ]; then
     echo "  condense before committing (relaxing the cap is the last resort)" >&2
     exit 1
 fi
+[ "$only_mode" -eq 0 ] || exit 0
 # 起動で実際に読む量 (= 常時 load + vision + skill の一覧)。 上限はそれぞれ別に守られているが、 合計を出して数えていない量を作らない
 startup_read=$(( parent_size + $(sum_files vision.md) + $(skills_size "") ))
 within="all tiers within limits"

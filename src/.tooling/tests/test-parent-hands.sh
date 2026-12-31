@@ -1,6 +1,6 @@
 #!/bin/bash
-# test-parent-hands.sh - 頭のタブの手の数え (lib/parent_hands.py)、 turn の 1 行 (hooks/tool_time_line.py ← lib/turn_hands_store.py)、
-# 週の 1 行 (startup/parent_hands_line.py ← lib/parent_hands_store.py) を、 作り物の命令・hook の入力・会話の記録で試す。
+# test-parent-hands.sh - 頭のタブの手の数え (lib/parent_hands.py) と週の 1 行 (startup/parent_hands_line.py ← lib/parent_hands_store.py) を、
+# 作り物の命令と会話の記録で試す。 turn の途中で手の数を返す行が無い事も、 道具の後の hook (hooks/tool_time_line.py) で見る。
 # 外れた所ごとに FAIL を 1 行出す。
 #
 #   bash .tooling/tests/test-parent-hands.sh
@@ -19,7 +19,7 @@ bad() { fails=$((fails + 1)); printf 'FAIL: %s\n  got: %s\n' "$1" "${2//$'\n'/ |
 # --- 1. 見分けと turn の割りと行の形 (= 判定の部品を直に呼ぶ) ---
 judged="$(PYTHONPATH="${TOOLING}/lib" python3 - <<'PY'
 from datetime import datetime, timezone
-from parent_hands import TurnState, advanced, hand_kind, notice, opens_child, split_turns, week_line
+from parent_hands import hand_kind, opens_child, split_turns, week_line
 
 def bash(command):
     return hand_kind("Bash", {"command": command})
@@ -95,20 +95,6 @@ cases += [(
 cases += [("呼びの無い週は割合を none", week_line("normal", []),
            "parent_hands: normal 7d head read/search/test 0 of 0 calls (none; read 0 search 0 test 0)"
            " / child units 0 / turns at 12+ 0 (0 calls)")]
-cases += [("1 行は 0 の種類を書かない", notice({"read": 10, "test": 2}), "[hands] 12 (読む 10・試験 2)")]
-
-state, said = None, []
-for prompt in ["p1"] * 12 + ["p2"] * 11:
-    state, line = advanced(state, prompt, "read")
-    said.append(line)
-cases += [("起動の turn と 11 回目までは黙る", [line for line in said if line], [])]
-state, line = advanced(state, "p2", "search")
-cases += [("12 回目で 1 行", line, "[hands] 12 (読む 11・探す 1)")]
-state, line = advanced(state, "p2", "read")
-cases += [("同じ turn の 13 回目は黙る", line, None)]
-state, line = advanced(state, "p3", "test")
-cases += [("次の turn は数え直す", (line, state.counts, state.is_shown), (None, {"test": 1}, False))]
-
 for name, got, want in cases:
     if got != want:
         print(f"{name}: want={want!r} got={got!r}")
@@ -116,49 +102,13 @@ PY
 )"
 [ -z "${judged}" ] || while IFS= read -r line; do bad "判定: ${line%%:*}" "${line#*: }"; done <<< "${judged}"
 
-# --- 2. hook: 作り物の PostToolUse の入力を順に渡し、 出た行を見る ---
-export TURN_HANDS_STATE_DIR="${T}/state"
-# feed <session> <prompt> <回数> [道具] : 同じ turn に呼びを渡し、 出た additionalContext を 1 行ずつ出す
-feed() {
-    local tool="${4:-Read}" i
-    for ((i = 0; i < $3; i++)); do
-        printf '{"hook_event_name":"PostToolUse","session_id":"%s","prompt_id":"%s","tool_name":"%s","tool_input":{"file_path":"/x","command":"cat a"},"duration_ms":5,"transcript_path":"%s"}' \
-            "$1" "$2" "${tool}" "${TRANSCRIPT:-}" | python3 "${HOOK}" \
-            | python3 -c 'import json,sys
-text = sys.stdin.read()
-print(json.loads(text)["hookSpecificOutput"]["additionalContext"]) if text.strip() else None'
-    done
-}
-got="$(feed s1 p1 20)"
-[ -z "${got}" ] || bad 'hook: 会話の最初の turn (= 起動) は越えても出ない' "${got}"
-got="$(feed s1 p2 11)"
-[ -z "${got}" ] || bad 'hook: 12 に届かない turn では出ない' "${got}"
-got="$(feed s1 p3 12)"
-[ "${got}" = "[hands] 12 (読む 12)" ] || bad 'hook: 12 に届いた turn で 1 回だけ出る' "${got}"
-got="$(feed s1 p3 5 Bash)"
-[ -z "${got}" ] || bad 'hook: 同じ turn の 2 回目は出ない' "${got}"
-got="$(feed s1 p4 3 Edit)"
-[ -z "${got}" ] || bad 'hook: 数えない道具は出ない' "${got}"
-got="$(feed s2 q1 1; AGENT_CHILD=1 feed s3 c1 1; AGENT_CHILD=1 feed s3 c2 15)"
-[ -z "${got}" ] || bad 'hook: 子のタブでは出ない' "${got}"
-[ ! -e "${T}/state/s3.json" ] || bad 'hook: 子のタブは数えも書かない' "$(cat "${T}/state/s3.json")"
-# 会話の最初の turn は記録の頭の promptId で決める (= hook が最初に見た turn が最初とは限らない)
-mkdir -p "${T}/records"
-printf '{"type":"summary"}\n{"type":"user","promptId":"r0","message":{"content":"start"}}\n' > "${T}/records/a.jsonl"
-got="$(TRANSCRIPT="${T}/records/a.jsonl" feed s4 r1 12)"
-[ "${got}" = "[hands] 12 (読む 12)" ] || bad 'hook: 記録の最初の turn でない turn は、 hook が最初に見た turn でも出る' "${got}"
-got="$(TRANSCRIPT="${T}/records/a.jsonl" feed s5 r0 12)"
-[ -z "${got}" ] || bad 'hook: 記録の最初の turn は出ない' "${got}"
-got="$(printf '{"hook_event_name":"PostToolUseFailure","session_id":"s1","prompt_id":"p5","tool_name":"Bash","tool_input":{"command":"pytest"},"duration_ms":2500}' | python3 "${HOOK}")"
-[ "${got}" = '{"hookSpecificOutput": {"hookEventName": "PostToolUseFailure", "additionalContext": "[time] Bash 2.5s"}}' ] \
-    || bad 'hook: 失敗した呼びにも同じ形で返し、 event の名前を写す' "${got}"
-got="$(printf '{"session_id":"s9","tool_name":"Read","tool_input":{}}' | python3 "${HOOK}")"
-[ -z "${got}" ] || bad 'hook: prompt_id の無い入力は黙る' "${got}"
-chmod 000 "${T}/state"
-got="$(printf '{"session_id":"s1","prompt_id":"p6","tool_name":"Bash","tool_input":{"command":"ls"},"duration_ms":1500}' | python3 "${HOOK}")"
-chmod 755 "${T}/state"
-[ "${got}" = '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "[time] Bash 1.5s"}}' ] \
-    || bad 'hook: 数の置き場が書けなくても秒の行は出る' "${got}"
+# --- 2. hook: 同じ turn で 12 回を越えて読んでも、 手の数の行は返さない ----------------------------------------------------
+got="$(for ((i = 0; i < 14; i++)); do
+    printf '{"hook_event_name":"PostToolUse","session_id":"s1","prompt_id":"p2","tool_name":"Read","tool_input":{"file_path":"/x"},"duration_ms":1500}' \
+        | TURN_HANDS_STATE_DIR="${T}/state" python3 "${HOOK}"
+done | grep -c 'hands')"
+[ "${got}" = 0 ] || bad 'hook: 手の数の行を返さない' "${got} 行"
+[ ! -e "${T}/state" ] || bad 'hook: 手の数を書き残さない' "$(ls "${T}/state")"
 
 # --- 3. 週の行: 作り物の固定費の記録と会話の記録で、 入口の 1 行を見る ---
 HOME_DIR="${T}/home"

@@ -40,6 +40,7 @@ client  ~/agent/tiers/work/tiers/acme
 AREAS
 cp "${TOOLING}/session-end/extract-artifact-index.sh" "${AGENT}/.tooling/session-end/"
 cp "${TOOLING}/rules/build-rule-registry.py" "${AGENT}/.tooling/rules/"
+cp "${TOOLING}/lib/session_transcript.py" "${TOOLING}/lib/record_folders.py" "${AGENT}/.tooling/lib/"
 cp "${TOOLING}/lib/guard-may-write.py" "${TOOLING}/lib/md_fences.py" "${TOOLING}/lib/skill_files.py" "${TOOLING}/lib/tier_paths.py" \
     "${AGENT}/.tooling/lib/"
 for repo in "${AGENT}" "${COMPANY}" "${CLIENT}"; do

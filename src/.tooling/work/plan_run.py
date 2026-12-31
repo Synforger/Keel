@@ -5,7 +5,7 @@
   python3 .tooling/work/plan_run.py cost --tab <id[,id...]>  名指したタブと子・子の子の会話の合計を $ と 7 日枠の % の 1 行で (`--since` が無ければ今の窓の頭から)
   python3 .tooling/work/plan_run.py leftovers [--no-pr]     今の段 (AGENT_TIER) に開いたまま残る branch・worktree・stash・書きかけ・PR。branch と worktree と PR は作った段に出し、分からない物・stash・書きかけは repo の持ち主の段に出す (持ち主の表は設定の `[leftovers]` の owners、 意図して残す物は `[[leftovers.keep]]`)
   python3 .tooling/work/plan_run.py status                 頭に 操作者が担当の Deck の行の 1 行、設定の計画の単位の表から波ごとの ✅/⬜ の木と数 (実績と、その中央値つき)
-  python3 .tooling/work/plan_run.py status <計画の md> [--account <口座>]  計画の消費: 単位ごとの見込み (見積もりの %)・実績 (始まりと終わりの間のそのタブと子の会話の 7 日枠の %)・状態、見込みと実績の計、台帳の計画の上限までの残り、終わった単位の 実績 ÷ 見込み (2 倍超に印)、読めなかった行の数。量は % だけ
+  python3 .tooling/work/plan_run.py status <計画の md> [--account <口座>]  計画の消費: 単位ごとの見込み (見積もりの %)・実績 (始まりと終わりの間のそのタブと子の会話の 7 日枠の %)・状態、見込みと実績の計、台帳の計画の上限までの残り、終わった単位の 実績 ÷ 見込み (2 倍超に印)、表の `Deck の行` の欄が名指した行の見積もりと実績 (単位ごと、2 倍超に印。Deck の一覧は 1 回)、読めなかった行の数。量は % だけ
   python3 .tooling/work/plan_run.py unit start <番号> [--plan <計画の md>]  単位に入った時刻とタブを記録する (`--at <時刻>` で打ち忘れた時刻を当て、`--tab <id>` で数えるタブを名指す。頭のタブから単位を並べて回す時は、単位ごとに子のタブを名指して実績が重ならないようにする)。打ったタブの口座の台帳の計画のどれかが公式の % ≥ 上限の間は、記録を書かず理由を出して終了コード 1。`--plan` があれば番号は `status <計画の md>` と同じ読み手でその md から引き、記録にその計画の path を残す (end にも同じ --plan を渡す。`status` はその計画の行だけを数える)
   python3 .tooling/work/plan_run.py unit end <番号> [--plan <計画の md>]  単位を閉じ、始まりからの、そのタブと子のタブの会話の量を実績 ($ と公式の %) で記録する
   python3 .tooling/work/plan_run.py session [<session id か記録の path>]  会話 1 本の重さの 3 つの見方 (token の内訳・失敗と結果の無い呼び・文脈が跳ねた所)。無指定は走っている session (無ければこの agent の一番新しい会話)。階層の持ち物でない記録は読まない
@@ -16,7 +16,8 @@ model ごとの単価は隣の model-prices.toml。線を越えて止めるの�
 2 台で使う口座 (設定の `[yardstick]` の `shared_accounts`) は、公式の % が 2 台の合計なので、別の機械の $ も聞いて
 2 台の $ の和で 1% あたりの $ を出す。別の機械は設定の `peer` で、書かない時は client の設定の `agent_message_peers` の鍵が 1 つの時だけその鍵。
 聞けない時と相手が決まらない時はこの機械の $ だけで割り、$ を直した % は上限として「≤」を付けて出す。
-書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py) と、単位の始まりと終わりの記録 (lib/unit_runs.py) だけ。
+書くのは、出すのに数秒かかる物差しの覚え (lib/yardstick_store.py)・会話の記録の行の控え (lib/usage_rows_store.py)・単位の始まりと
+終わりの記録 (lib/unit_runs.py) だけ。
 引数を読んで lib の判定と読みを呼ぶだけの file で、呼ぶのは人とエージェント。
 """
 
@@ -35,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import branch_maker  # noqa: E402
 import branch_maker_store  # noqa: E402
 import budget_gate  # noqa: E402
+import deck_rows  # noqa: E402
 import deployed_clone_store  # noqa: E402
 import leftover_keep  # noqa: E402
 import operator_deck  # noqa: E402
@@ -415,9 +417,10 @@ def _peer_of(config: dict) -> usage_records.PeerChoice:
 
 
 def _yardstick(rows: list[dict], prices: usage_cost.PriceTable, account: str, config: dict) -> Yardstick:
-    """口座の物差しを返し、出せた値を口座ごとの今の物差しの file へ書く (client が Deck の見通しに使う)。"""
+    """口座の物差しを返し、出せた値を口座ごとの今の物差しの file へ書く (client が Deck の見通しに使う)。
+    印の付いた値 (2 台で使う口座で、もう 1 台の $ が聞けない時の下限) は書かず、前の値を残す。"""
     stick = _measure_yardstick(rows, prices, account, config)
-    if stick.usd:
+    if stick.usd and not stick.bound:
         yardstick_store.save_now(usage_records.platform_root(), account, stick.usd)
     return stick
 
@@ -655,8 +658,11 @@ def print_plan_cost(config: dict, prices: usage_cost.PriceTable, plan_arg: str, 
             start = plan_units.last_start(runs, unit.unit_id)
             measured = _measure_tab(config, prices, start["tab"], start["ts"], now)
             actuals[unit.unit_id] = plan_cost.Actual(measured.pct, bool(measured.stick.bound))
+    books = plan_cost.deck_books(units)
+    rows, failure = deck_rows.load_rows(books) if books else ({}, "")
+    deck = plan_cost.deck_drift_lines(units, rows, failure)
     print(f"plan_cost: {plan_path} (単位 {len(units)})")
-    for line in plan_cost.cost_lines(units, unreadable, states, actuals, _cap_line(ledger_folder, account, now)):
+    for line in plan_cost.cost_lines(units, unreadable, states, actuals, _cap_line(ledger_folder, account, now), deck):
         print(line)
     return True
 

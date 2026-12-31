@@ -48,6 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from local_tier_names import tier_aliases  # noqa: E402
+from record_folders import BACKUP_PREFIX  # noqa: E402
 from tier_paths import direct_tiers, is_tier, lineage, tier_folders  # noqa: E402
 
 # 既定の model は **alias 1 語だけで書く** (= 版も文脈の変種も名指ししない)。 alias は CLI が持つ表で
@@ -463,7 +464,8 @@ DEFAULT_ACCOUNT = Path(os.path.realpath(HOME / ".claude"))
 
 def record_account(session: str) -> Path | None:
     """再開する会話の記録が在る口座。 起動の口座 (= `account_dir()`) を先に見て、 無ければ他の口座を見る。"""
-    found = [p for p in HOME.glob(f".claude*/projects/*/{session}.jsonl") if p.is_file()]
+    # 口座は記録の folder の綴りで決めるので、link で同じ実体でも全部の綴りを見る。控えの folder は口座でない
+    found = [p for p in HOME.glob(f".claude*/projects/*/{session}.jsonl") if p.is_file() and not p.parents[2].name.startswith(BACKUP_PREFIX)]
     accounts = [Path(os.path.realpath(p.parents[2])) for p in found]
     here = account_dir()
     return here if here in accounts else (accounts[0] if accounts else None)

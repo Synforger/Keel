@@ -32,7 +32,7 @@ setup() {
     printf '{"fastMode": true, "theme": "dark"}\n' > "${T}/home/.claude/settings.json"
     mkdir -p "${T}/agent/.tooling/lib"
     cp "${TOOLING}/claude-launch.sh" "${T}/agent/.tooling/"
-    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/take_in.py" "${T}/agent/.tooling/lib/"
+    cp "${TOOLING}/lib/claude-launch.py" "${TOOLING}/lib/tier_paths.py" "${TOOLING}/lib/local_tier_names.py" "${TOOLING}/lib/take_in.py" "${TOOLING}/lib/record_folders.py" "${T}/agent/.tooling/lib/"
     # claude の身代わり: 引数を 1 行ずつ、 環境変数を別 file に記録する。
     cat > "${T}/claude" <<'SH'
 #!/bin/sh

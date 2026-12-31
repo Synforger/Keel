@@ -1,7 +1,8 @@
 {
   "env": {
     "CLAUDE_CODE_DISABLE_WORKFLOWS": "1",
-    "CLAUDE_CODE_SHELL": "/opt/homebrew/bin/bash"
+    "CLAUDE_CODE_SHELL": "/opt/homebrew/bin/bash",
+    "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS": "30000"
   },
   "settings": {
     "hooks": {
@@ -46,7 +47,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_gate.py\"; [ -f \"$f\" ] || exit 0; case $PWA_SID in ''|*[!A-Za-z0-9_.-]*) ;; *) d=${ANSWER_ONLY_STATE_DIR:-}; if [ -z \"$d\" ]; then if [ -n \"${AGENT_PLATFORM_ROOT:-}\" ]; then d=$AGENT_PLATFORM_ROOT/state/answer-only; else d=$HOME/.local/state/agent-answer-only; fi; fi; [ -f \"$d/hold-$PWA_SID.json\" ] || exit 0 ;; esac; exec python3 \"$f\""
             }
           ],
           "matcher": "Edit|Write|NotebookEdit|Bash|CronCreate|CronDelete|RemoteTrigger|SendToProject|SendToProjectContext|EnterWorktree|ExitWorktree|mcp__.*"
@@ -55,7 +56,8 @@
           "hooks": [
             {
               "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/long_run_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/process_name_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+              "if": "Bash(*kill*)"
             }
           ],
           "matcher": "Bash"
@@ -64,7 +66,8 @@
           "hooks": [
             {
               "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/process_name_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/budget_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+              "if": "Bash(*tabs*new*)"
             }
           ],
           "matcher": "Bash"
@@ -73,16 +76,8 @@
           "hooks": [
             {
               "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/budget_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
-            }
-          ],
-          "matcher": "Bash"
-        },
-        {
-          "hooks": [
-            {
-              "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/deployed_clone_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/deployed_clone_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+              "if": "Bash(*git*)"
             }
           ],
           "matcher": "Bash"
@@ -93,19 +88,10 @@
           "hooks": [
             {
               "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; p=$(cat); case $p in *'\"duration_ms\":'[1-9][0-9][0-9][0-9]*|*'\"duration_ms\": '[1-9][0-9][0-9][0-9]*) printf '%s' \"$p\" | exec python3 \"$f\" ;; esac"
             }
           ],
           "matcher": "Bash|Read|Grep|Glob|WebFetch|WebSearch|Skill|Agent|mcp__.*"
-        },
-        {
-          "hooks": [
-            {
-              "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/long_run_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
-            }
-          ],
-          "matcher": "Bash"
         }
       ],
       "PostToolUseFailure": [
@@ -113,19 +99,10 @@
           "hooks": [
             {
               "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+              "command": "f=\"$AGENT_ROOT/.tooling/hooks/tool_time_line.py\"; [ -f \"$f\" ] || exit 0; p=$(cat); case $p in *'\"duration_ms\":'[1-9][0-9][0-9][0-9]*|*'\"duration_ms\": '[1-9][0-9][0-9][0-9]*) printf '%s' \"$p\" | exec python3 \"$f\" ;; esac"
             }
           ],
           "matcher": "Bash|Read|Grep|Glob"
-        },
-        {
-          "hooks": [
-            {
-              "type": "command",
-              "command": "f=\"$AGENT_ROOT/.tooling/hooks/long_run_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
-            }
-          ],
-          "matcher": "Bash"
         }
       ]
     }

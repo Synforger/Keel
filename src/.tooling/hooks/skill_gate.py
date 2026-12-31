@@ -18,7 +18,11 @@ it too. The agent is the one its launcher names in `AGENT_ROOT`, and its own tab
 of another agent never hears about this agent's skills, and an agent without tables hears nothing.
 
 An unreadable payload, table or transcript passes silently (fail-open).
-Called from the agent's Claude Code settings (PreToolUse, UserPromptSubmit, SessionStart).
+Called from the agent's Claude Code settings (PreToolUse, UserPromptSubmit, SessionStart). The settings lines for a Bash
+call and for a file-writing call start this file only when the tables could name a skill for it (a word of the Bash
+rows in the command; the written path against the path and code rows): they ask the shell functions that this hook
+writes from the tables (`lib/trigger_words.py`, kept by `lib/trigger_words_store.py`), and start the hook whenever that
+copy is missing or older than a table, so a new row is read at once.
 Test: .tooling/tests/test-skill-gate.sh
 """
 import json
@@ -28,9 +32,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from skill_reads import DIFF_MARK, READING_TOOLS, changed_since, first_bytes, load_rows, read_times, transcript_of  # noqa: E402
-from skill_triggers import is_code, makes_code_place, skill_file, skills_for, target_path  # noqa: E402
+import skill_triggers  # noqa: E402
+import trigger_words  # noqa: E402
+from skill_reads import DIFF_MARK, READING_TOOLS, changed_since, first_bytes, load_rows, load_table, read_times, transcript_of  # noqa: E402
+from skill_triggers import is_code, makes_code_place, merged, skill_file, skills_for, target_path  # noqa: E402
+from trigger_words_store import is_stale, save_words, words_path  # noqa: E402
 
 ROOT = Path(os.environ.get("AGENT_ROOT") or Path(__file__).resolve().parents[2]).resolve()
 TABLE = Path(os.environ.get("SKILL_GATE_TABLE") or ROOT / ".tooling/hooks/skill-triggers.toml")
@@ -79,6 +87,18 @@ def event_of(payload: dict) -> dict:
         "is_code": is_code(path_text, first_bytes(path_text), content, TEMPORARY_ROOTS),
         "makes_code_place": makes_code_place(command, cwd, dict(os.environ), TEMPORARY_ROOTS),
     }
+
+
+def refresh_words() -> None:
+    """Write the shell copy of the tables' Bash and file-writing words again when a table is newer. A run that reads
+    other tables than the agent's own (a test) leaves the agent's copy alone unless it names a copy of its own."""
+    other_tables = os.environ.get("SKILL_GATE_TABLE") or os.environ.get("SKILL_GATE_BASE_TABLE")
+    if (other_tables and not os.environ.get("SKILL_GATE_WORDS")) or not (ROOT / ".tooling").is_dir():
+        return
+    path = words_path(ROOT)
+    if is_stale(path, (BASE_TABLE, TABLE, Path(trigger_words.__file__), Path(skill_triggers.__file__))):
+        # every row of both tables, also of skills whose SKILL.md is not there yet: a word too many only starts the hook
+        save_words(path, trigger_words.shell_filter(merged(load_table(BASE_TABLE), load_table(TABLE))))
 
 
 def is_own_file_read(event: dict, file: Path) -> bool:
@@ -135,6 +155,8 @@ def main() -> None:
     try:
         payload = json.load(sys.stdin)
         event = event_of(payload)
+        if event["name"] == "PreToolUse" and event["tool"] in ("Bash", *trigger_words.WRITE_TOOLS):
+            refresh_words()
         table = load_rows(BASE_TABLE, TABLE, ROOT, PLATFORM)
         matched = skills_for(table, event)
         if not matched:

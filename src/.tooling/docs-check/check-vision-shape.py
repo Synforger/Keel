@@ -19,11 +19,12 @@ vision は「長期の状態」 を 1 枚で持つ file だが、 実作業が�
 """
 import re
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from nested_checkouts import walk_tree  # noqa: E402
-from tier_paths import refused_tiers  # noqa: E402
+from tier_paths import holding_tiers, refused_tiers  # noqa: E402
 
 # 節名 -> 段落数の上限
 SECTION_MAX = {"今どこ": 5, "到達点": 1}
@@ -56,20 +57,30 @@ def sections(text):
     return out
 
 
-def main():
-    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+def vision_files(root: Path, only: Collection[str] | None) -> list[Path]:
+    """測る vision.md。 `only` を渡すと、 その中の vision.md だけで、 木は歩かない。 どちらも、 入口の番人が拒む段の物は
+    読まない (= 見えない段の節の欠落も path も出さない)。"""
+    if only is None:
+        refused = refused_tiers(root.resolve())
+        return sorted(Path(folder) / "vision.md" for folder, names in walk_tree(str(root), refused) if "vision.md" in names)
+    _, refused = holding_tiers(root, only)
+    named = [root / name for name in only if Path(name).name == "vision.md"]
+    return sorted(path for path in named if path.is_file() and not any(path.is_relative_to(folder) for folder in refused))
+
+
+def findings(root: Path, only: Collection[str] | None = None) -> list[tuple[str, str]]:
+    """違反ごとの (path, message)。 `only` は root からの相対。"""
     rows = []
-    # 入口の番人が拒む段の vision は読まない (= 見えない段の節の欠落も path も出さない)
-    refused = refused_tiers(root.resolve())
-    for path in sorted(Path(folder) / "vision.md" for folder, names in walk_tree(str(root), refused) if "vision.md" in names):
-        if any(part in SKIP_PARTS for part in path.parts):
+    for path in vision_files(root, only):
+        shown = path if only is None else path.relative_to(root)
+        if any(part in SKIP_PARTS for part in shown.parts):
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
         found = sections(text)
-        rel = path.as_posix().removeprefix("./")
+        rel = shown.as_posix().removeprefix("./")
         for req in REQUIRED:
             if req not in found:
                 rows.append((rel, f"vision shape: missing required section → ## {req}"))
@@ -81,7 +92,11 @@ def main():
                     f"vision shape: ## {name} has {n} paragraphs > {limit} "
                     f"(rewrite an existing paragraph instead of adding one)",
                 ))
-    for rel, msg in rows:
+    return rows
+
+
+def main():
+    for rel, msg in findings(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")):
         print(f"{rel}\t{msg}")
 
 

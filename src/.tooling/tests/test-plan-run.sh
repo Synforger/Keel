@@ -777,5 +777,19 @@ for want in "stale progress 9.0" "stale used 77.0" "stale resize None" "stale wi
     if grep -qxF "${want}" <<< "${reading_out}"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL window reading: want '${want}' in: ${reading_out}"; fi
 done
 
+# 会話の記録の行は、"assistant" の印の書き方 (欄の間の空白・欄の順・英字の \u の逃がし) が違っても数える。"assistant" の語を持つだけの
+# user の行は数えない。 ほかの段の記録が混ざらないように、家を分けて 1 本だけ置く。 4 行 × 出力 20 万 token (1$) = 4$
+export HOME="${T}/marks"
+mkdir -p "${HOME}/.claude/projects/-Users-x-agents-marks"
+cat > "${HOME}/.claude/projects/-Users-x-agents-marks/s9.jsonl" <<'JSONL'
+{"type":"assistant","timestamp":"1970-01-01T00:20:00+00:00","message":{"id":"k1","model":"m-test","usage":{"output_tokens":200000}}}
+{ "type"   :   "assistant" , "timestamp": "1970-01-01T00:20:01+00:00", "message": {"id": "k2", "model": "m-test", "usage": {"output_tokens": 200000}}}
+{"message": {"id": "k3", "model": "m-test", "usage": {"output_tokens": 200000}}, "timestamp": "1970-01-01T00:20:02+00:00", "type": "\u0061ssistant"}
+{"type": "a\u0073sistant", "timestamp": "1970-01-01T00:20:03+00:00", "message": {"id": "k4", "model": "m-test", "usage": {"output_tokens": 200000}}}
+{"type": "user", "timestamp": "1970-01-01T00:20:04+00:00", "message": {"id": "k5", "role": "assistant", "model": "m-test", "usage": {"output_tokens": 200000}}}
+JSONL
+touch -t 203001010000 "${HOME}/.claude/projects/-Users-x-agents-marks/s9.jsonl"
+check "assistant rows written in other ways are counted" '1 \| 4\.00 \| [^|]+ \| 4 \| marks ' cost --since "1970-01-01T00:00:00+00:00"
+
 echo "pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

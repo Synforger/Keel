@@ -49,7 +49,7 @@
               "command": "f=\"$AGENT_ROOT/.tooling/hooks/answer_only_gate.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
             }
           ],
-          "matcher": "Edit|Write|NotebookEdit|Bash"
+          "matcher": "Edit|Write|NotebookEdit|Bash|CronCreate|CronDelete|RemoteTrigger|SendToProject|SendToProjectContext|EnterWorktree|ExitWorktree|mcp__.*"
         },
         {
           "hooks": [

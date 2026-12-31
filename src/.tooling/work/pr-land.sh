@@ -80,7 +80,7 @@
 # bash は関数を読み切ってから走らせる。 `main` の外に手を足すと、 そこは書き換わった後の中身で走る
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
-# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 180 秒は 3 秒、 その後は 35 秒、 gh が読めなかった後は 60 秒。 検査が全部通って run の片付けだけが残る間は、 最初の 4 回だけ 1 秒。
+# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 180 秒は 3 秒、 900 秒までは 5 秒、 その後は 60 秒、 API の上限で読めなかった後も 60 秒 (= 網の切れで読めなかった時は、 読めた時と同じ間隔)。 180 秒の後は、 1 回の見で gh を 2 回呼ぶ間だけ倍にする。 検査が全部通って run の片付けだけが残る間は、 最初の 4 回だけ 1 秒。
 #   API の上限は口座ごとに 1 時間 5,000 回で全部のタブが分け合うので、 1 本が 1 時間に呼ぶ回数を 300 以下に保つ)
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
@@ -120,16 +120,20 @@ if [ -n "${repo}" ]; then
 fi
 
 TIMEOUT="${PR_LAND_TIMEOUT:-900}"
-# 見に行く間隔の秒 (= 待ちの最初の EARLY_SEC の間・その後・gh が読めなかった後)。 検査は 60〜140 秒で終わる物が多いので、 その間は短く見る
+# 見に行く間隔の秒 (= 待ちの最初の EARLY_SEC の間・MID_SEC まで・その後・API の上限で読めなかった後)。 検査は 60〜140 秒で終わる物と
+# 10 分前後で終わる物が在り、 間隔の分だけ緑の後の merge が遅れるので、 どちらの間も短く見る
 EARLY_SEC=180
 EARLY_INTERVAL=3
-LATE_INTERVAL=35
-UNREAD_INTERVAL=60
-pause_sec() {   # pause_sec <これまで待った秒> <今の読み>
+MID_SEC=900
+MID_INTERVAL=5
+LATE_INTERVAL=60
+LIMITED_INTERVAL=60
+pause_sec() {   # pause_sec <これまで待った秒> <今の読み> [1 回の見で gh を呼ぶ回数、 既定 1]
     if [ -n "${PR_LAND_INTERVAL:-}" ]; then echo "${PR_LAND_INTERVAL}"
-    elif [ "$2" = unread ]; then echo "${UNREAD_INTERVAL}"
+    elif [ "$2" = unread ] && grep -qiE "rate limit|HTTP 429" "${gh_err}"; then echo "${LIMITED_INTERVAL}"
     elif [ "$1" -lt "${EARLY_SEC}" ]; then echo "${EARLY_INTERVAL}"
-    else echo "${LATE_INTERVAL}"; fi
+    elif [ "$1" -lt "${MID_SEC}" ]; then echo "$((MID_INTERVAL * ${3:-1}))"
+    else echo "$((LATE_INTERVAL * ${3:-1}))"; fi
 }
 if [ -n "${PR_LAND_GH:-}" ]; then
     read -r -a GH <<< "${PR_LAND_GH}"
@@ -414,7 +418,7 @@ else:
   then the same with '-F enabled=true' and the allowed_actions it had), then push to the PR again"
         stop "the checks on #${pr} did not finish in ${TIMEOUT}s (not merged)"
     fi
-    pause="$(pause_sec "${waited}" "${verdict}")"
+    pause="$(pause_sec "${waited}" "${verdict}" "$([ -n "${runs_left}" ] && echo 2 || echo 1)")"
     if [ -n "${runs_left}" ] && [ "${verdict}" = pending ] && [ "${QUICK_ROUNDS}" -gt 0 ] && [ -z "${PR_LAND_INTERVAL:-}" ]; then
         pause=1; QUICK_ROUNDS=$((QUICK_ROUNDS - 1))
     fi

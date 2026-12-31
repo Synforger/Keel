@@ -6,7 +6,8 @@ repo が宣言した入口の 1 行だけを出す命令 (`probe_output`) と、
 置き場は `$AGENT_PLATFORM_ROOT/state/test-times/` (無ければ `~/.local/state/agent-test-times/`)。
 中身は 基準 (`baselines.json`)・流している最中の記録 (`running/<tool-use-id>.json`)・鳴っている物 (`ringing/<session>.json`)・
 受け入れの記録 (`accepted.jsonl`)。 読めない・書けない時は、 何も無かった事にして通す (= fail-open)。
-流している最中の記録の欄は `session`・`repo`・`command`・`started_at`・`background`・`tool_use_id`・`timed`・`kind`・`transcript_path` と、
+流している最中の記録の欄は `session`・`repo`・`command`・`started_at`・`background`・`tool_use_id`・`timed`・`kind`・`transcript_path`・
+`tab`・`labels` (= 受付の命令の空き待ちの記録を引く鍵) と、
 claude の process が見つかった時だけの `claude_pid`・`claude_started` (= `ps` の `lstart`。 C の locale と UTC)。
 判定は `test_time.py`。 試験 = tests/test-test-time-gate.sh
 """
@@ -30,6 +31,10 @@ GIT_TIMEOUT_SECONDS = 5
 PROBE_TIMEOUT_SECONDS = 10
 PS_TIMEOUT_SECONDS = 5
 CLAUDE_PROCESS_NAME = "claude"
+#: 受付の命令 (`heavy-run`) が空きを待った秒を 1 行ずつ書く file。 器の根からの path (= 書き手は repo の型の `runners/wait_record.py`)
+HEAVY_WAITS_FILE = "state/platform/heavy-waits.jsonl"
+#: 空き待ちの記録の末尾から読む量 (= 1 行は約 200 字で、 1 時間の待ちは多い日で 200 行ほど)
+HEAVY_WAITS_TAIL_BYTES = 256 * 1024
 #: hook の親から claude の process を探して上へ辿る段の上限 (= 実物は親がそのまま claude。 間に shell が挟まる分の余り)
 ANCESTOR_DEPTH = 5
 #: repo が入口の 1 行だけを出す命令 (= 試験は流さない) を 1 行で宣言する file。 repo の根からの path
@@ -90,6 +95,12 @@ def read_tail(path: str, limit_bytes: int) -> str:
             return text.split("\n", 1)[1] if start and "\n" in text else text
     except OSError:
         return ""
+
+
+def heavy_wait_lines() -> list[str]:
+    """空き待ちの記録の新しい側の行 (= 無い・読めない時は空)。 器の根の決め方は書き手と同じ。"""
+    root = os.environ.get("AGENT_PLATFORM_ROOT") or str(Path.home() / "agent-platform")
+    return read_tail(str(Path(root) / HEAVY_WAITS_FILE), HEAVY_WAITS_TAIL_BYTES).splitlines()
 
 
 def _ps(pid: int, *columns: str) -> str | None:

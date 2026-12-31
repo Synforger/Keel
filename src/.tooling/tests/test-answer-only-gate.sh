@@ -280,6 +280,16 @@ judged pass "いつくらいに終わるのか聞けって。"
 judged pass "答えが違うので直して"
 judged pass "まず直して"
 
+# 止まった事を叱って全部やれと言い切る文は、 「？」が在っても手を止めない。 仮の話・できるかの問い・先に答えろ・待っては今までどおり止まる
+judged pass "あのさ、お前らなんで毎回止まるの？？全部やれって言ったよなマジで。そろそろ直せやこの途中で止まるの。"
+judged pass "だから全部やれよ。何回言わせる？"
+judged pass "止まるなって言ってるよね？"
+judged deny "なんで止まるの？"
+judged deny "全部やれって言ったら何%使う？"
+judged deny "これ全部やれる？"
+judged deny "全部やれよ。でもまず答えて？"
+judged deny "全部やれとは言ったけど待って？"
+
 # 操作者の発話でない物は、 印を置かず外しもしない
 say s4 "<child-start>
 tier=tiers/alpha

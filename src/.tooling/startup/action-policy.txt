@@ -23,7 +23,7 @@
     line names the tabs that typed it (id, tier, and the parent when it is a child); each blocked row of
     <platform root>/state/platform/e2e-gate.jsonl names the conditions it lacked. Hand each blocked row to the owner of the
     tab that typed it, in a Deck task it holds. When that tab is a child, its parent fixes the task text it gave the child
-    (a child never types an e2e: CI runs them when a release is cut)
+    (a child never types an e2e: CI runs them every night and when a release is cut)
 
 @ e2e_gate: | UNKNOWN
   - e2e_gate UNKNOWN -> the gate's record could not be read, so the count of stopped e2e runs is not whole. Say so in the
@@ -129,8 +129,9 @@
     bash {root}/.tooling/distribute/guard-update.sh   (UNKNOWN -> say the deploy state was not checked)
 
 @ tool_actions( | \bRED\b|UNKNOWN
-  - tool_actions RED develop / RED PR #N -> the Actions of that tool repo failed on its develop (= the commit that
-    was merged last: its own runs, or the checks of the PR that made it) or on an open PR: say it in the briefing
+  - tool_actions RED develop / RED PR #N / RED schedule (<workflow>) -> the Actions of that tool repo failed on its
+    develop (= the commit that was merged last: its own runs, or the checks of the PR that made it), on an open PR, or
+    in the newest finished run of a workflow that a clock starts (such as the nightly screen tests): say it in the briefing
     and hand it to the tab that owns the tool (UNKNOWN -> say the Actions state was not checked, with the reason)
 
 @ merge_runs( | RED|UNKNOWN

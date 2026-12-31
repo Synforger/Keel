@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""deployed-clones.txt に載った道具の repo ごとに、 develop の最新の commit と開いている PR の Actions の結果を 1 行にする。
+"""deployed-clones.txt に載った道具の repo ごとに、 develop の最新の commit と開いている PR と、 時刻で起こす workflow (= `schedule`。 毎晩の試験) の Actions の結果を 1 行にする。
 
 `startup-status.sh` が起動のたびに呼ぶ (= 起動の検査の `step_tool_actions`)。 判定は `actions_verdict.py`、 行の持ち主は
 宣言の 4 列目 (= `route_by_owner.py` が読む)。 道具の repo の Actions が赤のまま merge されていないかを、 起動の画面で見つけるための段。
 
 出す行 (道具 1 本に 1 行):
-  tool_actions(<名前>): ok (…)                    develop の最新の commit も、 開いている PR も赤が無い
+  tool_actions(<名前>): ok (…)                    develop の最新の commit も、 開いている PR も、 時刻で起こした run も赤が無い
                                                  (= develop の結果は、 その commit の run、 無ければ作った PR の検査)
   tool_actions(<名前>): RED develop (…), RED PR #N  赤の在処を全部並べる
+  tool_actions(<名前>): RED schedule (E2E)         時刻で起こした run のうち、 終わった最新の回が赤の workflow の名前
   tool_actions(<名前>): RED merge-run <sha> (PRs #a,#b)  merge の後の全部の流し (= private の repo。 器の
                                                  `state/ci-runs/merge-runs.jsonl` のその repo の、 結果が green か red の最後の行) が赤
   tool_actions(<名前>): <ok か RED の行> [N min ago]  締め切りに間に合わなかった道具の、 前の回の ok か RED の行 (= 古さを付けて出す)
@@ -16,7 +17,7 @@
   (何も出さない)                                    宣言の file が無い機械
 
 `gh` は道具の folder の token が要るので、 既定は `direnv exec <器の根>/tools gh` (= `TOOL_ACTIONS_GH` で差し替えられる)。
-道具ごとの gh の呼びは、 前の結果に頼らない 3 本 (= branch の commit・merge した PR・開いている PR) を並べて打ち、 その commit の run だけを後に打つ。
+道具ごとの gh の呼びは、 前の結果に頼らない 4 本 (= branch の commit・merge した PR・開いている PR・時刻で起こした run) を並べて打ち、 その commit の run だけを後に打つ。
 全部で 20 秒 (= `TOOL_ACTIONS_TIMEOUT_SEC` で差し替えられる) を超えたら、 終わっていない道具は、 前の回の行が `STALE_LIMIT_MINUTES` 以内に
 在ればそれを古さつきで出し、 無ければ UNKNOWN。 前の回の行は器の `state/startup/<エージェントの名前>/tool_actions.json` が持つ。
 宣言の file は `DEPLOYED_CLONES_FILE` で差し替えられる。
@@ -36,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from actions_verdict import branch_state, merge_run_red, red_pull_requests, unknown_line, verdict_line  # noqa: E402
+from actions_verdict import branch_state, merge_run_red, red_pull_requests, red_workflows, unknown_line, verdict_line  # noqa: E402
 from startup_state import agent_state  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
@@ -54,7 +55,7 @@ STALE_LIMIT_MINUTES = 180
 SECONDS_PER_MINUTE = 60
 LAST_RESULTS_FILE = "tool_actions.json"
 #: gh の呼びのうち、 branch の commit を待たずに打てる本数
-PARALLEL_GH_CALLS = 3
+PARALLEL_GH_CALLS = 4
 #: `tool_line` が返す、 行の取れ方 (= 結果が出た / 締め切りに間に合わなかった / gh などの失敗)
 OUTCOME_RESULT, OUTCOME_DEADLINE, OUTCOME_FAILED = "result", "deadline", "failed"
 REMOTE_SLUG = re.compile(r"github[\w.-]*[:/](?P<slug>[^/\s]+/[^/\s]+?)(?:\.git)?/?$")
@@ -123,17 +124,22 @@ def tool_line(name: str, clone: Path, branch: str, deadline: float,
                                            "--limit", "5", "--json", "number,statusCheckRollup,mergeCommit"], deadline)
             pulls = pool.submit(gh_json, ["pr", "list", "--repo", slug, "--state", "open", "--limit", str(LIST_LIMIT),
                                           "--json", "number,statusCheckRollup"], deadline)
+            # 走っている回は結果が空なので、 終わった回だけを引く (= 流れている間も、 前の回の赤が見える)
+            scheduled = pool.submit(gh_json, ["run", "list", "--repo", slug, "--event", "schedule", "--status", "completed",
+                                              "--limit", str(LIST_LIMIT), "--json", "workflowName,conclusion,status"], deadline)
             sha = str(tip.result()["sha"])
             runs = gh_json(["run", "list", "--repo", slug, "--commit", sha, "--limit", str(LIST_LIMIT),
                             "--json", "workflowName,conclusion,status"], deadline)
-            merged_pulls, open_pulls = merged.result(), pulls.result()
+            merged_pulls, open_pulls, scheduled_runs = merged.result(), pulls.result(), scheduled.result()
     except DeadlineMissed as error:
         return unknown_line(name, str(error)), OUTCOME_DEADLINE
     except (ActionsUnknown, KeyError, TypeError) as error:
         return unknown_line(name, str(error) or "unexpected gh output"), OUTCOME_FAILED
     branch_red, basis = branch_state(runs, merged_pulls, sha)
     merge_run = merge_run_red(latest_judged(of_repo(merge_runs or [], slug)))
-    return verdict_line(name, branch, sha, branch_red, basis, red_pull_requests(open_pulls), len(open_pulls), merge_run), OUTCOME_RESULT
+    line = verdict_line(name, branch, sha, branch_red, basis, red_pull_requests(open_pulls), len(open_pulls), merge_run,
+                        red_workflows(scheduled_runs))
+    return line, OUTCOME_RESULT
 
 
 def last_results_path() -> Path:

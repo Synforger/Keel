@@ -11,6 +11,8 @@ file にも時計にも触らない判定だけの file で、呼ぶのは work/
 窓の戻る時刻が途中で早まる事がある (12-07 に 12-13 19:00 の窓の行が止まり、12-12 18:00 の窓の行が続いた実例)。
 後から来た行に戻る時刻を早められた窓は「置き換わった窓」として、今の窓にも物差しの窓にも数えない (`_superseded`)。
 古い値を書き続ける session の行は、自分の時刻より前に戻った窓を名乗るので、置き換わりの判定には数えない。
+行は十万本を超えるので、口座の行の絞り込みと並べ替えは、中身が同じ一覧を渡される間は 1 度だけにする (`_history`)。
+行の dict は、渡した後に書き換えない。
 """
 
 from bisect import bisect_right
@@ -73,18 +75,32 @@ class _Resize:
     after_pct: float
 
 
-def _latest_window(rows: list[dict], account: str) -> tuple[int | None, list[dict]]:
-    """その口座の一番新しい窓 (戻る時刻が一番後の物) と、その窓の行を返す。
+@dataclass(frozen=True)
+class _History:
+    """行の一覧と口座 1 つから作る物: 元の一覧の写し・口座の行が名乗る戻る時刻の全部・置き換わった窓の戻る時刻・
+    欄の揃った行の戻る時刻の全部・戻る時刻ごとの窓の行 (時刻の順)。"""
+
+    source: list[dict]
+    named_resets: set[int | None]
+    superseded: set[int]
+    resets: set[int]
+    points: dict[int, list[_Point]]
+
+
+#: 口座 → 直前に渡された行の一覧から作った物
+_HISTORIES: dict[str, _History] = {}
+
+
+def _latest_window(rows: list[dict], account: str) -> tuple[int | None, list[_Point]]:
+    """その口座の一番新しい窓 (戻る時刻が一番後の物) と、その窓の行 (時刻の順) を返す。欄の揃った行が無ければ (None, 空)。
 
     長く開いたままの session は古い値の行を書き続けるので、窓は最後の行でなく戻る時刻の最大で決める。
     """
-    mine = _account_rows(rows, account)
-    if not mine:
+    history = _history(rows, account)
+    if not history.resets:
         return None, []
-    superseded = _superseded(mine)
-    resets_at = max((r["seven_day_resets_at"] for r in mine if r["seven_day_resets_at"] not in superseded),
-                    default=max(r["seven_day_resets_at"] for r in mine))
-    return resets_at, [r for r in mine if r["seven_day_resets_at"] == resets_at]
+    resets_at = max((named for named in history.resets if named not in history.superseded), default=max(history.resets))
+    return resets_at, history.points[resets_at]
 
 
 def window_use(rows: list[dict], account: str, start: int) -> WindowUse:
@@ -93,13 +109,11 @@ def window_use(rows: list[dict], account: str, start: int) -> WindowUse:
     そういう窓の行が無ければ `started=False`。起点の後に窓が 2 つ以上在れば `window_changed=True`
     (予算は 1 つの窓の中で数える)。
     """
-    resets_at, _ = _latest_window(rows, account)
+    resets_at, points = _latest_window(rows, account)
     if resets_at is None or resets_at <= start:
         return WindowUse(account, False, 0.0, None, False)
-    superseded = _superseded(_account_rows(rows, account))
-    later = {r["seven_day_resets_at"] for r in rows if r.get("account_id") == account and (r.get("seven_day_resets_at") or 0) > start
-             and r["seven_day_resets_at"] not in superseded}
-    points = _window_points(rows, account, resets_at)
+    history = _history(rows, account)
+    later = {named for named in history.named_resets if (named or 0) > start and named not in history.superseded}
     return WindowUse(account, True, _pct_at(points, points[-1].stamp), resets_at, len(later) > 1)
 
 
@@ -168,10 +182,9 @@ def pct_progress(rows: list[dict], account: str, since: int) -> float | None:
     今の値から `since` の時の値を引く。窓が `since` の後に始まっていれば今の値そのまま。`since` の後に枠の大きさが
     変わっていれば、`since` の時の値に落ちの比 (落ちの後 ÷ 落ちの前) を順に掛け、今の大きさに直してから引く。行が無ければ None。
     """
-    resets_at, window = _latest_window(rows, account)
-    if not window:
+    _, points = _latest_window(rows, account)
+    if not points:
         return None
-    points = _window_points(rows, account, resets_at)
     current = _pct_at(points, points[-1].stamp)
     earlier = _pct_at(points, since)
     if earlier is None:
@@ -191,9 +204,8 @@ def diverges(official_pct: float, estimate_pct: float) -> bool:
 
 def _measured_windows(rows: list[dict], account: str, now: float) -> list[YardstickWindow]:
     """その口座の窓を、戻る時刻の新しい順に返す。置き換わった窓は入れない。"""
-    mine = _account_rows(rows, account)
-    superseded = _superseded(mine)
-    resets = sorted({int(r["seven_day_resets_at"]) for r in mine} - superseded, reverse=True)
+    history = _history(rows, account)
+    resets = sorted({int(resets_at) for resets_at in history.resets} - history.superseded, reverse=True)
     return [_measured_window(rows, account, resets_at, now) for resets_at in resets]
 
 
@@ -223,18 +235,33 @@ def _account_rows(rows: list[dict], account: str) -> list[dict]:
 
 
 def _window_points(rows: list[dict], account: str, resets_at: int) -> list[_Point]:
-    """その窓の行を時刻の順に返す。値が動いたかは、窓をまたいで同じ session の 1 つ前の行と比べる。
+    """その窓の行を時刻の順に返す (返す一覧は読むだけにする)。"""
+    return _history(rows, account).points.get(resets_at, [])
+
+
+def _history(rows: list[dict], account: str) -> _History:
+    """`rows` と `account` から作る物。直前に渡された一覧と中身が同じなら、作り直さず同じ物を返す。"""
+    kept = _HISTORIES.get(account)
+    if kept is None or kept.source != rows:
+        mine = _account_rows(rows, account)
+        named_resets = {r.get("seven_day_resets_at") for r in rows if r.get("account_id") == account}
+        resets = {r["seven_day_resets_at"] for r in mine}
+        kept = _HISTORIES[account] = _History(list(rows), named_resets, _superseded(mine), resets, _points_by_window(mine))
+    return kept
+
+
+def _points_by_window(mine: list[dict]) -> dict[int, list[_Point]]:
+    """口座の行を、戻る時刻ごとに時刻の順で分ける。値が動いたかは、窓をまたいで同じ session の 1 つ前の行と比べる。
     session の id の無い行はそれぞれ別の session なので、動いた行にならない。"""
     previous: dict[str, float] = {}
-    points: list[_Point] = []
-    for row in sorted(_account_rows(rows, account), key=lambda r: r.get("timestamp") or 0):
+    points: dict[int, list[_Point]] = {}
+    for row in sorted(mine, key=lambda r: r.get("timestamp") or 0):
         session = row.get("session_id") or None
         pct = float(row["seven_day_pct"])
         moved = session is not None and previous.get(session, pct) != pct
         if session is not None:
             previous[session] = pct
-        if row["seven_day_resets_at"] == resets_at:
-            points.append(_Point(int(row.get("timestamp") or 0), session, pct, moved))
+        points.setdefault(row["seven_day_resets_at"], []).append(_Point(int(row.get("timestamp") or 0), session, pct, moved))
     return points
 
 

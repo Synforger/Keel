@@ -7,6 +7,7 @@
 読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
 同じ process が窓を変えて何度も読む (7 日枠の計画ごと・物差しの窓ごと) ので、会話の記録 1 本の応答の行は、file の更新時刻と大きさが
 変わらない間 `_ROWS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。7 日枠の行の file (`load_limit_rows`) も同じ。
+会話の記録の行の大半は assistant の行でないので、そうでないと言い切れる行は JSON に解析しない (`_may_be_assistant`)。
 """
 
 import glob
@@ -307,8 +308,10 @@ def _rows_of(path: str) -> list[_Row]:
         return kept[1]
     rows: list[_Row] = []
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, "rb") as handle:
             for line in handle:
+                if not _may_be_assistant(line):
+                    continue
                 try:
                     row = json.loads(line)
                 except ValueError:
@@ -322,6 +325,15 @@ def _rows_of(path: str) -> list[_Row]:
         return []
     _ROWS_BY_FILE[path] = (version, rows)
     return rows
+
+
+def _may_be_assistant(line: bytes) -> bool:
+    """会話の記録の 1 行が assistant の行かも知れないか。False は「絶対に違う」の時だけ。
+
+    JSON の文字列 "assistant" は、そのまま書くか、英字のどれかを `\\u006x`・`\\u007x` に逃がして書くかの 2 つしか無い。
+    欄の名前との間の空白や欄の順には頼らない。飛ばす行を文字に直さずに済むように、bytes のまま見る。
+    """
+    return b'"assistant"' in line or b"\\u006" in line or b"\\u007" in line
 
 
 def _priced_fields(usage: dict) -> dict:

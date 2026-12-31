@@ -75,7 +75,7 @@
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
-# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 60 秒は 5 秒、 その後は 30 秒、 gh が読めなかった後は 60 秒。
+# 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 180 秒は 5 秒、 その後は 30 秒、 gh が読めなかった後は 60 秒。 検査が全部通って run の片付けだけが残る間は、 最初の 4 回だけ 1 秒。
 #   API の上限は口座ごとに 1 時間 5,000 回で全部のタブが分け合うので、 1 本が 1 時間に呼ぶ回数を 300 以下に保つ)
 #   PR_LAND_GH (= gh の代わりに呼ぶコマンド。 既定は、 direnv が効く場所なら `direnv exec . gh`、 でなければ `gh`)
 #   PR_LAND_KICK (= 取り込みを起こす代わりに呼ぶコマンド。 既定は `launchctl kickstart gui/<uid>/com.synforger.platform-update`。
@@ -133,7 +133,8 @@ else
 fi
 gh_() { "${GH[@]}" "$@" 2>/dev/null; }
 gh_err="$(mktemp)"
-trap 'rm -f "${gh_err}"' EXIT
+answers="$(mktemp -d)"
+trap 'rm -rf "${gh_err}" "${answers}"' EXIT
 # gh の答えを出す。 読めなかった時 (= API の上限・網の切れ) は 1 で返り、 空の答えと分ける。 この口座に読む権限が無い時は
 # 訊き直しても読めないので、 空の答えとして 0 で返る
 ask_gh() {
@@ -242,14 +243,37 @@ check_expectations
 runs_going() { ask_gh run list --commit "${pinned}" --json status -q '[.[] | select(.status != "completed")] | length'; }
 # 固定した先頭の commit に付いた検査 (check run と commit の status) の数 (= 読めなければ 1 で返る)。 push の直後は、 GitHub が新しい
 # 先頭の検査を登録する前に `gh pr checks` が前の先頭の結果を返すので、 先頭の sha の検査が 0 の間は通ったと読まない
-checks_on_pinned() {
+head_runs() { ask_gh api "repos/{owner}/{repo}/commits/${pinned}/check-runs" -q .total_count; }
+head_statuses() { ask_gh api "repos/{owner}/{repo}/commits/${pinned}/status" -q .total_count; }
+checks_on_pinned() {    # head_runs と head_statuses の答えを足す (= 数が読めなければ何も出さない)
     local runs statuses
-    runs="$(ask_gh api "repos/{owner}/{repo}/commits/${pinned}/check-runs" -q .total_count)" || return 1
-    statuses="$(ask_gh api "repos/{owner}/{repo}/commits/${pinned}/status" -q .total_count)" || return 1
+    runs="$(answer head_runs)"; statuses="$(answer head_statuses)"
     [[ "${runs}" =~ ^[0-9]+$ ]] || return 0
     [[ "${statuses}" =~ ^[0-9]+$ ]] || statuses=0
     echo $((runs + statuses))
 }
+# PR の今の先頭の sha (= 読めない時は空)
+head_now() { gh_ pr view "${pr}" --json headRefOid -q .headRefOid || true; }
+# 緑の後の問いは同時に訊く (= gh の 1 回は 1〜2 秒かかり、 順に訊くと merge がその足し算だけ遅れる)。 引数は問いの関数の名前
+ask_at_once() {
+    local one
+    for one in "$@"; do
+        (gh_err="${answers}/${one}.err"; : > "${gh_err}"; "${one}" > "${answers}/${one}"; echo "$?" > "${answers}/${one}.code") &
+    done
+    wait
+}
+answer() { cat "${answers}/$1" 2>/dev/null; }
+# 問いが全部読めたか。 読めなかった物が在れば、 その gh の stderr を gh_err に置いて 1 で返る
+were_read() {
+    local one
+    for one in "$@"; do
+        [ "$(answer "${one}.code")" = 0 ] || { answer "${one}.err" > "${gh_err}"; return 1; }
+    done
+}
+HEAD_ASKS=(head_runs head_statuses head_now)
+# 検査が全部通り、 run の片付けだけが残る間は、 最初の QUICK_ROUNDS 回を 1 秒おきに見る (= run は最後の検査の数秒後に終わる)
+QUICK_ROUNDS=4
+runs_left=""
 listening=""
 counted=0
 waiting=1
@@ -264,6 +288,7 @@ checks_wait_sec=""
 elapsed_sec() { echo $(($(now_sec) - wait_started)); }
 skipped_only=""
 unread_said=""
+now=""
 while [ "${waiting}" = 1 ]; do
     verdict="$("${GH[@]}" pr checks "${pr}" --json name,bucket 2>"${gh_err}" | python3 -c '
 import json, sys
@@ -295,14 +320,23 @@ else:
         pass*)
             # 載っている検査が全部通っても、 run が走っていれば後から検査が足される (= 読む権限が無い時は検査だけで決める)
             # 載っている検査が前の先頭の物なら、 先頭の sha にはまだ検査が無い (= 読む権限が無い時は今までどおり検査で決める)
-            if ! going="$(runs_going)"; then verdict="unread"
-            elif [ "${going:-0}" != "0" ]; then verdict="pending"
-            elif ! on_head="$(checks_on_pinned)"; then verdict="unread"
-            elif [ "${on_head:-1}" = "0" ]; then verdict="pending"
+            # run が残っていると分かった後は run だけを訊き、 終わってから残りを訊く (= 待つ間の gh の回数を増やさない)
+            if [ -n "${runs_left}" ]; then ask_at_once runs_going; else ask_at_once runs_going "${HEAD_ASKS[@]}"; fi
+            going="$(answer runs_going)"
+            if were_read runs_going && [ "${going:-0}" = "0" ] && [ -n "${runs_left}" ]; then
+                runs_left=""; ask_at_once "${HEAD_ASKS[@]}"
+            fi
+            if ! were_read runs_going; then verdict="unread"
+            elif [ "${going:-0}" != "0" ]; then verdict="pending"; runs_left=1
+            elif ! were_read head_runs head_statuses; then verdict="unread"
             else
-                checks_wait_sec="$(elapsed_sec)"
-                echo "pr-land: #${pr} checks passed (${verdict#pass }) after ${checks_wait_sec}s"
-                say_longest_checks "${checks_wait_sec}"; break
+                on_head="$(checks_on_pinned)"
+                if [ "${on_head:-1}" = "0" ]; then verdict="pending"
+                else
+                    checks_wait_sec="$(elapsed_sec)"
+                    now="$(answer head_now)"
+                    echo "pr-land: #${pr} checks passed (${verdict#pass }) after ${checks_wait_sec}s"; break
+                fi
             fi ;;
         fail*) stop "a check failed on #${pr}: ${verdict#fail } after $(elapsed_sec)s (not merged)" ;;
     esac
@@ -339,6 +373,9 @@ else:
         stop "the checks on #${pr} did not finish in ${TIMEOUT}s (not merged)"
     fi
     pause="$(pause_sec "${waited}" "${verdict}")"
+    if [ -n "${runs_left}" ] && [ "${verdict}" = pending ] && [ "${QUICK_ROUNDS}" -gt 0 ] && [ -z "${PR_LAND_INTERVAL:-}" ]; then
+        pause=1; QUICK_ROUNDS=$((QUICK_ROUNDS - 1))
+    fi
     sleep "${pause}"
     waited=$((waited + pause + 1))
 done
@@ -352,7 +389,7 @@ read_state() {
     read -r state base commit head_at head <<< "${landed}"
     [ "${commit:-}" = "-" ] && commit=""
 }
-now="$(gh_ pr view "${pr}" --json headRefOid -q .headRefOid)"
+[ -n "${now}" ] || now="$(head_now)"     # 検査を待たずに来た時と、 緑の後に読めなかった時
 [ "${now}" = "${pinned}" ] || stop "the head of #${pr} moved from ${pinned:0:7} to ${now:0:7} during the wait (not merged).
   Run pr-land again to await the checks of the new head"
 merge_args=(pr merge "${pr}" "${how}")
@@ -564,6 +601,7 @@ record_merge() {
 kick_platform_update
 remove_merged_branch
 record_merge
+say_longest_checks "${checks_wait_sec}"     # 言うだけなので、 merge を待たせない所で訊く
 kick_again_when_kicked
 
 # 3. tag は、 merge された commit にだけ打つ

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """前で打った Bash が線 (= `long-run.toml` の秒) を超えたら命令の鍵と秒を記録し、 次に同じ鍵の命令を前で打とうとした時に、
-打つ前で止めて `run_in_background` で打たせる hook の入口。
+打つ前で止めて `run_in_background` で打たせる hook の入口。 長い待ち時間 (timeout) を付けた前の命令は、 1 回目から止める。
 
 入口だけ。 payload を受けて `lib/long_run.py` (判定) と `lib/long_run_store.py` (記録と設定) を呼ぶ。
 `templates/claude-parent.json` の PreToolUse・PostToolUse・PostToolUseFailure (どれも matcher Bash) から呼ぶ。
+- PreToolUse: 前で打つ Bash に付いた `timeout` が `max_wait_seconds` を超えれば、 記録が無くても、 試験と build でも止める。
+  待つ間は操作者の言葉がタブに届かないため。 操作者と話さない子のタブ (`AGENT_CHILD=1`) では、 この止めだけ働かない
 - PreToolUse: 前で打つ Bash (= `run_in_background` でない物) の鍵に記録が在れば止める (= deny)。 script の file が記録の後に
   書き換わっていれば 1 回通して測り直しの印を残し、 script でない記録が日数を過ぎていれば消して通す。 試験と build は止めない
 - PostToolUse・PostToolUseFailure: 前で打った Bash の所要 (`duration_ms`) が線を超えたか、 Bash の道具の打ち切りで終わった
@@ -29,15 +31,18 @@ from long_run import (  # noqa: E402
     ended_on_timeout,
     is_out_of_scope,
     is_over_line,
+    is_wait_too_long,
     judge_before,
     key_text,
     live_records,
     new_record,
     record_line,
+    wait_message,
 )
 from long_run_store import LongRunStore, current_time, file_mtime, load_config, repo_root  # noqa: E402
 
 GATED_TOOL = "Bash"
+CHILD_MARK = "1"
 PRE, POST, POST_FAILURE = "PreToolUse", "PostToolUse", "PostToolUseFailure"
 
 
@@ -58,6 +63,17 @@ def key_of(command: str, cwd: str) -> tuple[str, CommandHead] | None:
     if head is None:
         return None
     return key_text(repo_root(head.folder) or head.folder, head), head
+
+
+def long_wait(tool_input: dict) -> str | None:
+    """操作者と話すタブが、 上限を超える待ち時間つきで前に打つ命令なら止める理由を返す (= 通す時は None)。"""
+    if os.environ.get("AGENT_CHILD") == CHILD_MARK:
+        return None
+    seconds = elapsed_seconds(tool_input.get("timeout"))
+    config = load_config() if seconds is not None else None
+    if config is None or not is_wait_too_long(seconds, config):
+        return None
+    return wait_message(seconds, config)
 
 
 def before_call(payload: dict, now: float) -> str | None:
@@ -117,7 +133,7 @@ def main() -> int:
         if payload.get("tool_name") != GATED_TOOL or not isinstance(tool_input, dict) or tool_input.get("run_in_background"):
             return 0
         if event == PRE:
-            reason = before_call(payload, current_time())
+            reason = long_wait(tool_input) or before_call(payload, current_time())
             if reason:
                 emit(event, deny_reason=reason)
         elif event in (POST, POST_FAILURE):

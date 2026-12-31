@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-long-run-gate.sh - hooks/long_run_gate.py が、 前で打った Bash が線を超えた時と打ち切りで終わった時だけ記録して 1 行返し、
-# 同じ鍵の命令を次に前で打つ時に止めるか。 作り物の状態の置き場・repo・script と、 差し替えた時計 (LONG_RUN_NOW) で確かめる。
-# 線と日数は本物の hooks/long-run.toml (60 秒・7 日) を読む。 hook の登録は本物の templates/claude-parent.json を読む。
+# 同じ鍵の命令を次に前で打つ時に止めるか。 長い待ち時間 (timeout) つきの前の命令を 1 回目から止めるか。 作り物の状態の置き場・repo・script と、 差し替えた時計 (LONG_RUN_NOW) で確かめる。
+# 線と日数は本物の hooks/long-run.toml (60 秒・7 日・待ち時間 120 秒) を読む。 hook の登録は本物の templates/claude-parent.json を読む。
 #
 #   bash .tooling/tests/test-long-run-gate.sh
 set -u
@@ -164,6 +164,25 @@ after "sleep 61" "${NOW}" 61000 > /dev/null
 after "sleep 62" $((NOW + 8 * DAY)) 62000 > /dev/null
 check "別の記録を書く時に、 7 日を過ぎた記録を一緒に捨てる" bash -c "[ \"\$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' '${RECORDS}')\" = \"['${REPO} :: sleep 62']\" ]"
 
+# --- 長い待ち時間 (timeout) を付けた前の命令は、 記録が無くても 1 回目から止める (= 子のタブは止めない) --------------------
+# 打つ前の hook を待ち時間つきで呼ぶ: <命令> <timeout の json> [background true|false] [AGENT_CHILD]
+before_waiting() {
+    jq -cn --arg c "$1" --argjson t "$2" --argjson bg "${3:-false}" --arg cwd "${REPO}" \
+        '{hook_event_name: "PreToolUse", session_id: "s-1", tool_use_id: "id-w", tool_name: "Bash", cwd: $cwd,
+          tool_input: {command: $c, timeout: $t, run_in_background: $bg}}' \
+        | AGENT_CHILD="${4:-}" LONG_RUN_NOW="${NOW}" python3 "${HOOK}"
+}
+wait_stop_of() { printf '前で %s 秒待つ命令は、その間 操作者の言葉が届きません (線 120 秒)。長くかかる物は run_in_background で打ち、完了の知らせで受けてください。すぐ終わる物は timeout を外して打ち直します' "$1"; }
+reset
+check "記録が無くても、 2 分を超える待ち時間つきの前の命令は止める" denied_with "$(wait_stop_of 600)" < <(before_waiting "wait-thing c" 600000)
+check "線を 1 秒超えた待ち時間も止める" denied_with "$(wait_stop_of 121)" < <(before_waiting "wait-thing c" 121000)
+check "試験も、 2 分を超える待ち時間つきで前に打てば止める" denied_with "$(wait_stop_of 300)" < <(before_waiting "task ci" 300000)
+check "線ちょうど (120 秒) の待ち時間は通す" silent < <(before_waiting "wait-thing c" 120000)
+check "裏の命令は、 待ち時間が長くても通す" silent < <(before_waiting "wait-thing c" 600000 true)
+check "子のタブは、 待ち時間が長くても通す" silent < <(before_waiting "wait-thing c" 600000 false 1)
+check "数でない待ち時間は通す" silent < <(before_waiting "wait-thing c" '"600000"')
+check "待ち時間で止めた命令は記録しない" [ "$(record_count)" = 0 ]
+
 # --- 試験と build は記録も止めもしない ------------------------------------------------------------------------------
 reset
 for command in "python3 -m pytest -q" "cd sub && uv run pytest tests" "task ci" "make all" "cargo build --release" "npm test"; do
@@ -192,16 +211,16 @@ from long_run_store import load_config
 folder = sys.argv[2]
 os.makedirs(folder)
 path = os.path.join(folder, "long-run.toml")
-open(path, "w").write("line_seconds = 60\nstale_days = 7\n")
+open(path, "w").write("line_seconds = 60\nstale_days = 7\nmax_wait_seconds = 120\n")
 os.utime(path, (1000, 1000))
 first, again = load_config(path, folder), load_config(path, folder)
-open(path, "w").write("line_seconds = 30\nstale_days = 2\n")
+open(path, "w").write("line_seconds = 30\nstale_days = 2\nmax_wait_seconds = 90\n")
 os.utime(path, (2000, 2000))
 changed = load_config(path, folder)
 open(path, "w").write("line_seconds = 0\n")
 os.utime(path, (3000, 3000))
 broken = load_config(path, folder)
-sys.exit(0 if (first.line_seconds, again.line_seconds, changed.line_seconds, changed.stale_days, broken) == (60, 60, 30, 2, None) else 1)
+sys.exit(0 if (first.line_seconds, again.line_seconds, changed.line_seconds, changed.stale_days, changed.max_wait_seconds, broken) == (60, 60, 30, 2, 90, None) else 1)
 PY
 
 # --- 全部のタブの設定が hook を呼ぶ ------------------------------------------------------------------------------------

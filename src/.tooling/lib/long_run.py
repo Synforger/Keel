@@ -1,7 +1,7 @@
 """長い前の命令の判定 (= file・状態・外の命令に触らない計算)。
 
 呼ぶのは `hooks/long_run_gate.py`。 命令から鍵の材料 (= 作業の folder と命令の頭) を読み、 記録した秒と今から、
-打つ前に止めるか・測り直すか・記録を捨てるかを決め、 返す文を組む。 記録の読み書きと、 git の根・script の更新時刻を
+打つ前に止めるか・測り直すか・記録を捨てるかを決め、 返す文を組む。 待ち時間 (timeout) が上限を超えるかも、 ここで決める。 記録の読み書きと、 git の根・script の更新時刻を
 引くのは `long_run_store.py`。
 命令の頭は、 `cd`・`pushd`・`export`・`source`・shell の設定だけを変える段 (`set`・`shopt`・`trap`・`umask`・`unset`)・代入だけの段を飛ばした
 残りの段で読む。 段の頭の代入と、 後ろの命令をそのまま走らせる包み (`time`・`nohup`・`exec`・`command`・`uv run`) は外す。
@@ -58,21 +58,22 @@ BEFORE_BLOCK, BEFORE_REMEASURE, BEFORE_EXPIRE = "block", "remeasure", "expire"
 
 
 class LongRunConfig:
-    """門番の設定 (= `hooks/long-run.toml` の値)。 線の秒と、 script でない命令の記録を捨てるまでの日数。"""
+    """門番の設定 (= `hooks/long-run.toml` の値)。 線の秒と、 script でない命令の記録を捨てるまでの日数と、 前の命令の待ち時間の上限の秒。"""
 
-    __slots__ = ("line_seconds", "stale_days")
+    __slots__ = ("line_seconds", "max_wait_seconds", "stale_days")
 
-    def __init__(self, line_seconds: float, stale_days: float) -> None:
+    def __init__(self, line_seconds: float, stale_days: float, max_wait_seconds: float) -> None:
         self.line_seconds = line_seconds
         self.stale_days = stale_days
+        self.max_wait_seconds = max_wait_seconds
 
     @classmethod
     def from_table(cls, table: dict) -> LongRunConfig | None:
         """toml の表から作る (= 値が正の数でなければ None)。"""
-        line, days = table.get("line_seconds"), table.get("stale_days")
-        if not all(_is_positive_number(value) for value in (line, days)):
+        values = [table.get(name) for name in ("line_seconds", "stale_days", "max_wait_seconds")]
+        if not all(_is_positive_number(value) for value in values):
             return None
-        return cls(float(line), float(days))
+        return cls(*(float(value) for value in values))
 
 
 class CommandHead:
@@ -142,7 +143,7 @@ def is_out_of_scope(command: str) -> bool:
 
 
 def elapsed_seconds(duration_ms: object) -> float | None:
-    """payload の `duration_ms` を秒にする (= 数でない・負の所要は None)。"""
+    """payload のミリ秒 (= `duration_ms` か `timeout`) を秒にする (= 数でない・負の値は None)。"""
     if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)) or duration_ms < 0:
         return None
     return duration_ms / MILLISECONDS_PER_SECOND
@@ -161,6 +162,11 @@ def ended_on_timeout(response: object, error: object) -> bool:
 def is_over_line(seconds: float, config: LongRunConfig) -> bool:
     """所要が線を超えたら真。"""
     return seconds > config.line_seconds
+
+
+def is_wait_too_long(seconds: float, config: LongRunConfig) -> bool:
+    """前の命令に付けた待ち時間が上限を超えたら真。"""
+    return seconds > config.max_wait_seconds
 
 
 def judge_before(record: dict, now: float, script_mtime: float | None, config: LongRunConfig) -> str:
@@ -204,6 +210,14 @@ def block_message(seconds: float) -> str:
     return (
         f"前回 {_shown(seconds)}s かかった命令です。run_in_background で打ち、完了の知らせで受けてください。"
         "途中の進みが要る時は Monitor で見ます"
+    )
+
+
+def wait_message(seconds: float, config: LongRunConfig) -> str:
+    """長い待ち時間つきの前の命令を、 打つ前に止めた時の文。"""
+    return (
+        f"前で {_shown(seconds)} 秒待つ命令は、その間 操作者の言葉が届きません (線 {_shown(config.max_wait_seconds)} 秒)。"
+        "長くかかる物は run_in_background で打ち、完了の知らせで受けてください。すぐ終わる物は timeout を外して打ち直します"
     )
 
 

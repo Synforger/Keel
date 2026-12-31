@@ -582,9 +582,9 @@ TREE_SHOWN="$(cd "${KEPT_TREE}" && pwd -P)"
 LAST_DAY="$(git -C "${KEPT_TOOL}" log -1 --format=%cs)"
 kept_config
 out="$(kept_run | grep -v '^elapsed:')"
-want="tool | branch | feature/left | develop より 0 commit 先・最後 ${LAST_DAY}
-tool | branch | feature/tree | develop より 0 commit 先・最後 ${LAST_DAY}
-tool | worktree | kept-tree | ${TREE_SHOWN}
+want="tool | branch | feature/left | develop より 0 commit 先・最後 ${LAST_DAY}・作った段は不明
+tool | branch | feature/tree | develop より 0 commit 先・最後 ${LAST_DAY}・作った段は不明
+tool | worktree | kept-tree | ${TREE_SHOWN}・作った段は不明
 leftovers: repo 1 本・branch 2 / worktree 1・ほかの段の repo 1 本は数えない"
 if [[ "${out}" == "${want}" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a config without keep prints as before: ${out}"; fi
 ALL_KEPT=("$(keep "~/kept/tool" branch feature/left)" "$(keep "~/kept/tool/" branch feature/tree)" "$(keep "~/kept/tool" worktree kept-tree)")

@@ -7,7 +7,8 @@ and the mark of what was already said, and wraps the stop as `{"decision": "bloc
 
 Silent when: `stop_hook_active` is true, the tab is a child (`AGENT_CHILD=1`), no unit can be started (the record is not
 opened then), an utterance of the operator in the turn (the one that opened it or one typed while working) asks or says
-to stop (the words of `lib/answer_only.py`), the turn holds the client's closing request or a step of the close
+to stop (the words of `lib/answer_only.py`), the tab was told to hold still and the operator has not spoken since
+(`lib/answer_only_store.py`), the turn holds the client's closing request or a step of the close
 (`is_closing_step` of `lib/close_announce.py`), the same set of units was said in this conversation within 30 minutes, or
 anything cannot be read or written (fail-open).
 
@@ -29,6 +30,7 @@ TOOLING = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TOOLING / "hooks"), str(TOOLING / "lib")]
 
 from answer_only import answer_only_words  # noqa: E402
+from answer_only_store import AnswerOnlyStore  # noqa: E402
 from close_announce import content_blocks, is_closing_step, is_turn_start  # noqa: E402
 from close_announce_gate import current_turn, is_opener  # noqa: E402
 from operator_words import utterance_text  # noqa: E402
@@ -152,6 +154,8 @@ def reason_to_block(payload: dict) -> str | None:
     session = payload.get("session_id")
     path = payload.get("transcript_path")
     if not isinstance(session, str) or not session or not isinstance(path, str):
+        return None
+    if AnswerOnlyStore().is_held(session):
         return None
     folder = tier_folder()
     units = units_of_tier(folder) if folder else []

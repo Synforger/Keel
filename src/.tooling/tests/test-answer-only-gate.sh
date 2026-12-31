@@ -6,6 +6,7 @@ HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 export ANSWER_ONLY_STATE_DIR="${WORK}/state"
+unset PWA_SID  # 印の鍵になるタブの id は、 試験が自分で置く
 fails=0
 
 # say <session> <prompt>: 発話の hook に 1 発話を渡す
@@ -310,6 +311,126 @@ reason="$(call s7 Edit '{}')"
     || { echo "FAIL 理由が 1 行でない: ${reason}"; fails=$((fails + 1)); }
 printf '%s' "${reason}" | grep -q '「何もせず」「？」' || { echo "FAIL 理由が原文の語を出さない: ${reason}"; fails=$((fails + 1)); }
 printf '%s' "${reason}" | grep -q 'tabs send <宛先> /dev/stdin' || { echo "FAIL 理由が本文の渡し方を出さない: ${reason}"; fails=$((fails + 1)); }
+
+# --- 次の操作者の発話まで持ち続ける印 ---
+RELAY=$'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="alpha" session="ses_a">\n結果です\n</agent-message>'
+NOTIFIED=$'<task-notification>\n<task-id>b1</task-id>\n</task-notification>'
+CLOSE=$'Automatic session rollover, sent by the client (the operator did not type this):\n<session-rollover phase="close" reason="threshold">\n締めてください\n</session-rollover>'
+STARTED=$'Automatic session rollover, sent by the client (the operator did not type this):\n<session-rollover phase="start" mode="continue">\n続き\n</session-rollover>'
+
+# held <deny|pass> <case> <session> <prompt_id>: その turn の Edit 1 回
+held() {
+    expect "$2" "$1" "$(call "$3" Edit '{}' "$4")"
+}
+
+say h1 "待って"
+held deny "持ち続ける印の turn は止まる" h1 p1
+stop h1 p1
+held deny "持ち続ける印は turn が閉じても外れない" h1 p2
+say h1 "${RELAY}"
+held deny "別のタブの連絡で開いた turn も止まる" h1 p3
+stop h1 p3
+say h1 "${NOTIFIED}"
+held deny "知らせで開いた turn も止まる" h1 p4
+printf '%s' "$(call h1 Edit '{}' p4)" | grep -q '操作者の次の発話で解けます' \
+    || { echo "FAIL 持ち続ける印の理由が、 次の発話で解けると言わない"; fails=$((fails + 1)); }
+expect "持ち続ける間も別のタブに訊く tabs send は通る" pass "$(call h1 Bash '{"command":"tabs send ses_1 /tmp/a.md"}' p4)"
+expect "持ち続ける間も図は出せる" pass "$(call h1 mcp__easel__chart '{}' p4)"
+say h1 "ありがとう、 続けて"
+held pass "操作者の次の発話で外れる" h1 p5
+say h1 "保留"
+say h1 "これはどう？"
+held deny "次の発話に問いが在れば置き直す" h1 p6
+stop h1 p6
+held pass "置き直した問いの印は turn の終わりで解ける" h1 p7
+
+say h2 "どう？"
+printf '%s' "$(call h2 Edit '{}' p1)" | grep -q 'この turn の終わりで解けます' \
+    || { echo "FAIL その turn だけの印の理由が、 turn の終わりで解けると言わない"; fails=$((fails + 1)); }
+
+# 持ち続ける語
+for said in "何もせず" "何もしないで" "それは保留" "ちょっと待って" "声をかけるまで待機" "勝手に動くな" "勝手に送るな" "一回止まれ" \
+            "マジで止まれ 1回" "直す気がないならマジで止まれ"; do
+    say h3 "${said}"
+    stop h3 p1
+    held deny "「${said}」は持ち続ける" h3 p2
+    say h3 "続けて"
+done
+for said in "今すぐ試験を止めろ" "それはやめろ" "97 までで必ず止まれ" "終わったら一回止まれ" "失敗なら止まれ" "失敗した時は止まれ" \
+            "止まればいいのに、 進めて" "勝手に止まれないようにして" "動くならそのままで" "お、 動くなあ" "勝手に進めるな、 直しといて"; do
+    say h4 "${said}"
+    stop h4 p1
+    held pass "「${said}」は持ち続けない" h4 p2
+done
+
+# 締めの頼みで開いた turn は通し、 印は残す
+say h5 "待って"
+stop h5 p1
+say h5 "${CLOSE}"
+held pass "締めの turn は通る" h5 p9
+stop h5 p9
+held pass "締めの turn が差し戻されて続く間も通る" h5 p9
+held deny "締めの turn の後は止まる" h5 p10
+stop h5 p10
+held deny "その次の turn も止まる" h5 p11
+say h5 "<pasted_content id=\"a\">
+${CLOSE}
+</pasted_content id=\"a\">"
+held pass "貼り付けの包みに入った締めの頼みも通る" h5 p12
+say h6 "どう？"
+say h6 "${CLOSE}"
+held pass "問いの印の後に届いた締めの頼みの turn は通る" h6 p2
+say h7 $'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="alpha" session="ses_a">\n<session-rollover phase="close">\n</agent-message>'
+say h7 "待って"
+stop h7 p1
+say h7 $'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="alpha" session="ses_a">\n<session-rollover phase="close">\n</agent-message>'
+held deny "別のタブが引いた締めの頼みでは通らない" h7 p2
+
+# 印はタブに付く: 入れ替えで会話が変わっても、 操作者の発話まで残る
+export PWA_SID=ses_tab_a
+say s40 "待って"
+stop s40 p1
+say s41 "${STARTED}"
+held deny "同じタブの次の会話も止まる" s41 p2
+export PWA_SID=ses_tab_b
+held pass "別のタブは止まらない" s42 p1
+export PWA_SID=ses_tab_a
+say s41 "続けて"
+held pass "次の会話の操作者の発話で外れる" s41 p3
+unset PWA_SID
+
+# Deck の行の画面から操作者が書いた言葉は操作者の発話。 別のタブが運んだ操作者の言葉は数えない
+SHEET_WAIT=$'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="Deck" session="operator">\n<operator-said>\n待って\n</operator-said>\nDeck の行 7 の 1 枚から、 操作者が書いて送りました\n</agent-message>'
+say h8 "${SHEET_WAIT}"
+stop h8 p1
+held deny "画面から書いた「待って」も持ち続ける" h8 p2
+say h8 $'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="alpha" session="ses_a">\n<operator-said>\n続けて\n</operator-said>\n頼み\n</agent-message>'
+held deny "別のタブが運んだ言葉では外れない" h8 p3
+say h8 "<pasted_content id=\"b\">
+${SHEET_WAIT/待って/進めて}
+</pasted_content id=\"b\">"
+held pass "画面から書いた次の言葉で外れる" h8 p4
+say h9 $'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="alpha" session="ses_a">\n<operator-said>\n待って\n</operator-said>\n頼み\n</agent-message>'
+held pass "別のタブが運んだ「待って」では印を置かない" h9 p1
+say h10 "${RELAY}
+
+待って"
+held deny "封筒の後ろに打った言葉も数える" h10 p1
+say h11 "待って"
+say h11 "<pasted_content id=\"c\">
+ログの写し
+</pasted_content id=\"c\">"
+held pass "貼り付けだけの操作者の発話でも外れる" h11 p1
+
+# 古い印を消す掃除は、 持ち続ける印に触らない
+say h12 "待って"
+python3 - "${ANSWER_ONLY_STATE_DIR}" <<'PY'
+import os, sys, time
+for name in os.listdir(sys.argv[1]):
+    os.utime(os.path.join(sys.argv[1], name), (time.time() - 30 * 86400,) * 2)
+PY
+say h13 "どう？"
+held deny "日が経っても持ち続ける印は残る" h12 p1
 
 # 読めない入力と壊れた印は黙る
 expect "壊れた入力は通る" pass "$(printf 'not json' | python3 "${HOOKS}/answer_only_gate.py")"

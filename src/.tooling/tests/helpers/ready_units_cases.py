@@ -82,6 +82,8 @@ class Cases:
                "HOME": str(self.work)}
         env.pop("AGENT_TIER", None)
         env.pop("READY_UNITS_STATE_DIR", None)
+        env.pop("PWA_SID", None)
+        env.pop("ANSWER_ONLY_STATE_DIR", None)
         if tier is not None:
             env["AGENT_TIER"] = tier
         if state_env:
@@ -255,6 +257,26 @@ def silences(cases: Cases) -> None:
                 raw=json.dumps({"transcript_path": str(cases.work / "t1.jsonl")}))
 
 
+def held(cases: Cases) -> None:
+    """While the tab is told to hold still, a turn that no utterance of the operator is in stays silent too."""
+    env = {**os.environ, "AGENT_PLATFORM_ROOT": str(cases.work / "platform")}
+    env.pop("PWA_SID", None)
+    env.pop("ANSWER_ONLY_STATE_DIR", None)
+
+    def say(prompt: str) -> None:
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": "h1", "prompt": prompt}
+        subprocess.run([sys.executable, str(SOURCE / "hooks" / "answer_only_mark.py")], input=json.dumps(payload),
+                       text=True, env=env, check=True)
+
+    notified = [user("<task-notification><task-id>b1</task-id></task-notification>"), said("済")]
+    cases.clear()
+    cases.plan(row("L1"))
+    say("待って")
+    cases.expect("a held tab is silent in a turn a notice opened", "pass", cases.run(notified, session="h1"))
+    say("進めて")
+    cases.expect("the next utterance lifts it", "block", cases.run(notified, session="h1"))
+
+
 def repeats(cases: Cases) -> None:
     cases.clear()
     cases.plan(row("L1"), row("L2"))
@@ -312,6 +334,7 @@ def main() -> int:
         work_files(cases)
         tiers(cases)
         silences(cases)
+        held(cases)
         repeats(cases)
         record_is_not_read_without_a_unit(cases)
     if cases.fails:

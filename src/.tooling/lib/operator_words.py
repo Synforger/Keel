@@ -10,6 +10,11 @@
 - client の知らせのうち、 1 行目のすぐ次が `<deck-notice kind="answered" book=".." item="..">` の物が指す Deck の行の答え
   (= 操作者が client の Deck の画面で打った答え。 知らせは答えの本文を運ばないので、 呼ぶ側が渡す `deck_answer` が帳面と行の番号から
   答えを読む。 読めなければその知らせは拾わない)
+- client の連絡のうち、 返事の宛先が `operator` の物の頭の `<operator-said>` の中身
+  (= 操作者が client の Deck の行の画面から書いて送った言葉。 別のタブが運んだ操作者の言葉は、 宛先がそのタブなのでこの形にならない)
+
+hook が受ける発話の文 (= 記録の行でなく文字) の形の読みもここに置く: `prompt_words` (操作者が打った言葉) と
+`is_close_request` (client の締めの頼み)。 番人の表を呼ばずに形で読む。 操作者の全部の発話の前に走るため。
 
 作った物の path とは、 直前の操作者の発話からこの発話までの間のアシスタントの文と道具の入力に出た、
 html・スライドの file (pptx)・pdf・png・svg の path。 URL は含めない。
@@ -44,6 +49,15 @@ MAX_ARTIFACTS = 12
 TICKET_ANSWER = re.compile(r"\A<ticket-answer\b[^>\n]*>\n<operator-said>\n(.*?)\n</operator-said>\n", re.DOTALL)
 # client の知らせの 2 行目から始まる、 Deck の行に操作者の答えが入った知らせ。 本文は無く、 帳面と行の番号だけを運ぶ
 DECK_ANSWERED = re.compile(r'\A<deck-notice kind="answered" book="(?P<book>[^"\n]+)" item="(?P<item>\d+)">')
+# client の Deck の行の画面から操作者が書いて送った言葉の封筒。 返事の宛先の欄は client が書き、 連絡の本文からは書けない
+SHEET_WORDS = re.compile(
+    r'\A<agent-message\b[^>\n]*\bsession="operator"[^>\n]*>\n<operator-said>\n(.*?)\n</operator-said>', re.DOTALL)
+# client が打つ発話の 1 行目の終わり
+CLIENT_OPENING_END = "(the operator did not type this):"
+# 封筒の block の頭の tag。 `<name …/>` はその 1 つで閉じる
+BLOCK_HEAD = re.compile(r"\s*<(?P<tag>[a-z][a-z0-9-]*)\b[^>\n]*?(?P<closed>/?)>")
+CLOSE_BLOCK = re.compile(r'\A<session-rollover\b[^>\n]*\bphase="close"')
+PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content[^>\n]*>", re.DOTALL)
 # 取り込みの 1 頁で、本文に並べる文言の直しの数の上限 (= 残りは前後の版を開けば読める)
 MAX_REVIEW_WORDS = 10
 # 番号つきの一覧に出す本文の頭の字数
@@ -94,13 +108,64 @@ def utterance_text(row: dict, client_openings: tuple[str, ...] = ()) -> str | No
     if text is None:
         return None
     if text.startswith(tuple(client_openings)) and "\n" in text:
-        answer = TICKET_ANSWER.match(text.split("\n", 1)[1])
+        body = text.split("\n", 1)[1]
+        answer = TICKET_ANSWER.match(body) or SHEET_WORDS.match(body)
         if answer is None:
             return None
         return answer.group(1).strip() or None
     if not text or text.startswith("<") or text.startswith(NOT_OPERATOR_PREFIXES + tuple(client_openings)):
         return None
     return text
+
+
+def _client_blocks(text: str) -> tuple[list[str], str]:
+    """頭に並ぶ client の封筒の block と、 その後ろの文。 形の読めない封筒から後ろは読まない。"""
+    blocks: list[str] = []
+    while True:
+        opening, _, body = text.partition("\n")
+        if not opening.endswith(CLIENT_OPENING_END):
+            return blocks, text
+        head = BLOCK_HEAD.match(body)
+        if head is None:
+            return blocks, ""
+        end = head.end()
+        if not head["closed"]:
+            closing = f"</{head['tag']}>"
+            position = body.find(closing, end)
+            if position < 0:
+                return blocks, ""
+            end = position + len(closing)
+        blocks.append(body[:end].lstrip())
+        text = body[end:].strip()
+
+
+def _starts_like_envelope(text: str) -> bool:
+    """文の頭か 2 行目が tag で始まるか (= client と Claude Code の封筒と知らせの形)。"""
+    lines = text.split("\n", 2)
+    return text.startswith("<") or (len(lines) > 1 and lines[1].startswith("<"))
+
+
+def prompt_words(prompt: str) -> str | None:
+    """hook が受ける発話の文のうち、 操作者が打った言葉。 封筒や知らせだけなら None、 貼り付けだけの発話なら空。
+
+    封筒の後ろに続く文は、 操作者が打った言葉に数える (= 止めた turn の入力に、 積まれた封筒と打った言葉が 1 つに入る)。"""
+    text = PASTED_TAG.sub("", prompt).strip()
+    if text.partition("\n")[0].endswith(CLIENT_OPENING_END):
+        blocks, rest = _client_blocks(text)
+        said = [found.group(1).strip() for block in blocks if (found := SHEET_WORDS.match(block))]
+        if rest and not _starts_like_envelope(rest):
+            said.append(rest)
+        return "\n".join(said) if said else None
+    typed = PASTED_BLOCK.sub("", prompt).strip()
+    if not text or _starts_like_envelope(typed or text):
+        return None
+    return typed
+
+
+def is_close_request(prompt: str) -> bool:
+    """発話の頭の封筒に client の締めの頼みが在るか (= 別のタブの連絡の中の引用は数えない)。"""
+    blocks, _ = _client_blocks(PASTED_TAG.sub("", prompt).strip())
+    return any(CLOSE_BLOCK.match(block) for block in blocks)
 
 
 def _strings(value: object) -> Iterator[str]:

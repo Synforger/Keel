@@ -118,8 +118,8 @@ name = "session-end"
 [[skill.when]]
 event = "UserPromptSubmit"
 # 操作者が打っていない発話 (別のタブの連絡・client の知らせ・体の完了の知らせ) の本文の言葉では当てない
-# 「終わりまで」「終わりに」の類の言い回しでは当てない
-prompt = '<session-rollover phase="close">|^(?!Message from |Sent by the client|Tab opened by the client|<task-notification>)[\s\S]*(終わり(?![まにのをへ])|締めよう|今日はここまで|寝る)'
+# 「終わりまで」「終わりに」の類の言い回しと、 断定でない形 (「終わりかな」「終わりだっけ」「終わりだろう」「寝るか」の類) では当てない
+prompt = '<session-rollover phase="close">|^(?!Message from |Sent by the client|Tab opened by the client|<task-notification>)[\s\S]*(終わり(?![まにのをへ]|か(?![らけ])|だっけ|だろう)|締めよう|今日はここまで|寝る(?!か(?!ら)))'
 
 [[skill]]
 name = "external-implementation"

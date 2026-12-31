@@ -324,6 +324,17 @@ check "型の表だけで、 tabs list と tabs send では tabs-deck を名指�
 check "型の表だけで、 client の無い器では tabs deck でも tabs-deck を名指さない" bash -c '! grep -q "tabs-deck" <<< "$1"' _ "$(printf '{%s}' "$(tool Bash '{"command":"tabs deck mine"}')" | env -u AGENT_CHILD SKILL_GATE_BASE_TABLE="${HOOKS}/skill-triggers.base.toml" SKILL_GATE_TABLE="${W}/missing.toml" AGENT_ROOT="${CHILD}" AGENT_PLATFORM_ROOT="${W}/no-client" python3 "${HOOKS}/skill_gate.py")"
 check "型の表だけで、 子への入れ替えの引き金は子の決まりの skill を名指す" names "$(shipped "${CLOSE}" AGENT_CHILD=1)" child-tab
 check "子でないタブへの入れ替えの引き金は子の決まりを名指さない" bash -c '! grep -q "\`child-tab\`" <<< "$1"' _ "$(shipped "${CLOSE}" -u AGENT_CHILD)"
+# 型の表の session-end の行は、 断定の形だけで当てる
+closes() { names "$(shipped "\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"$1\"" -u AGENT_CHILD)" session-end; }
+not_closes() { ! closes "$1"; }
+for prompt in 'これにて仕事は下ろしましょう。年内の。あとは承認申請通ったら月末の締めして終わりかな。' \
+    'そろそろ終わりか' 'ここで終わりかも' '締めは何時で終わりだっけ' 'これで終わりだろう' 'そろそろ寝るかな' 'もう寝るか' \
+    '終わりにしよう' '終わりまで走って'; do
+    check "型の表だけで、 断定でない形では session-end を名指さない: ${prompt}" not_closes "${prompt}"
+done
+for prompt in '終わり' 'これで終わりで' '今日は終わりです' '締めよう' '今日はここまで' '寝る' 'もう寝るから' '終わりから順に話すけど今日はもう終わり'; do
+    check "型の表だけで、 断定の形は session-end を名指す: ${prompt}" closes "${prompt}"
+done
 for command in 'claude -p q' 'tabs ask ses_x q.txt' 'run --key secrets/bot/anthropic-api-key' 'ANTHROPIC_API_KEY=x run' 'curl https://api.anthropic.com/v1/messages'; do
     check "型の表だけで、 model を呼ぶ命令は API とサブスクの使い分けの skill を名指す: ${command}" names "$(shipped "$(tool Bash "{\"command\":\"${command}\"}")" -u AGENT_CHILD)" sub-agent
 done

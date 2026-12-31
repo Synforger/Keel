@@ -6,7 +6,8 @@
 #
 # 番人 (= guard-dispatcher) を直した後、 もう 1 台の PC で追いつく時、 起動時の点検が guard_deploy STALE を
 # 出した時に流す。 session の中からでも流せる。
-# 1. エージェントの repo を取り込む (= fetch の後に rebase。 追う branch の無い repo は飛ばす。 ほかの git の index の lock は消えるまで待つ)
+# 1. エージェントの repo を取り込む (= fetch の後に `lib/take_in.py` の merge。 追う branch の無い repo は飛ばす。 ほかの git の index の
+#    lock は消えるまで待つ)
 # 2. 番人の clone を develop に揃えて導入し直す (= bootstrap。 番人は clone から直接動くので clone は develop に留める。
 #    手元に origin に無い commit / commit していない変更があれば止める。 作業中の変更は worktree で持つ)
 # 3. Claude Code の設定を全 config dir へ配る (= その script を持つ派生だけ。 templates/claude-settings.json が真値)
@@ -19,8 +20,7 @@ GUARD_CLONE="${GUARD_CLONE:-$(cd -P "$HOME/.git-hooks/scripts" 2>/dev/null && cd
 [ -n "${GUARD_CLONE}" ] || { echo "番人が導入されていません (= ~/.git-hooks/scripts が無い)。 番人の README の手順で導入してください"; exit 1; }
 LOG="${TMPDIR:-/tmp}/guard-update.log"
 : > "${LOG}"
-# GitHub は時々 fetch を publickey で断り、 打ち直すと通る。 網に出る fetch だけを打ち直し、 rebase は 1 回で止める
-# (= 衝突で止まった rebase を打ち直すと状態が壊れる)
+# GitHub は時々 fetch を publickey で断り、 打ち直すと通る。 網に出る fetch だけを打ち直し、 取り込みは 1 回で止める
 FETCH_TRIES="${GUARD_UPDATE_FETCH_TRIES:-5}"
 FETCH_WAIT_S="${GUARD_UPDATE_FETCH_WAIT_S:-3}"
 
@@ -35,7 +35,7 @@ fetch_retry() { # <repo> [fetch の引数...]
     return 1
 }
 
-# ほかのタブの commit が index の lock を持つ間は、 rebase の autostash が即座に落ちる。 commit の hook が試験を流す間
+# ほかのタブの commit が index の lock を持つ間は、 取り込みの merge が即座に落ちる。 commit の hook が試験を流す間
 # (= 全部を 1 本ずつ流すと 649 秒の実測) は待ち、 上限を過ぎた lock は持ち主の終わった残りとして名指して止める
 LOCK_WAIT_S="${GUARD_UPDATE_LOCK_WAIT_S:-900}"
 
@@ -60,15 +60,9 @@ echo "== 1/3 エージェントの repo を取り込む"
 if ! git -C "${AGENT}" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     echo "   (skipped, no upstream branch)"
 else
-    { fetch_retry "${AGENT}" && wait_for_index "${AGENT}" && git -C "${AGENT}" rebase -q --autostash '@{u}'; } \
+    { fetch_retry "${AGENT}" && wait_for_index "${AGENT}" \
+        && python3 "${AGENT}/.tooling/lib/take_in.py" "${AGENT}" --fetched; } \
         || { echo "   pull が止まりました。 ${AGENT} の状態を確かめてください"; exit 1; }
-    # 退避した手元の変更の戻しが衝突しても rebase は 0 で終わる
-    unmerged="$(git -C "${AGENT}" diff --name-only --diff-filter=U | sort -u)"
-    if [ -n "${unmerged}" ]; then
-        echo "   pull の戻しが衝突し、 衝突の印が付きました。 持ち主のタブの書きかけなので、 消さずに直してください:"
-        echo "${unmerged}"
-        exit 1
-    fi
 fi
 
 echo "== 2/3 番人を develop に揃えて導入し直す"

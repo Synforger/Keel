@@ -74,6 +74,9 @@
 #      `pr-land: kicked the platform update on <名前> again after the checks of <7 桁>` (起こせなければ `peer update not kicked again: <名前>: <理由>`) と言う
 #   3. --tag が在れば、 その PR の merge commit に tag を打って push する (= 2 が通った時だけ)
 #
+# 待つ間にこの file が書き換わっても (= 別のタブの直し・型の取り込み)、 始めた時の中身のまま終わる: 本文は全部 `main` の中に在り、
+# bash は関数を読み切ってから走らせる。 `main` の外に手を足すと、 そこは書き換わった後の中身で走る
+#
 # 終了コード: 0 = 着地した / 1 = 止まった (= 理由を 1 行) / 2 = 使い方の誤り
 # 調整 (= 環境変数): PR_LAND_TIMEOUT (= 検査を待つ上限の秒、 既定 900) / PR_LAND_INTERVAL (= 見に行く間隔の秒。 書かなければ、 待ちの最初の 180 秒は 5 秒、 その後は 30 秒、 gh が読めなかった後は 60 秒。 検査が全部通って run の片付けだけが残る間は、 最初の 4 回だけ 1 秒。
 #   API の上限は口座ごとに 1 時間 5,000 回で全部のタブが分け合うので、 1 本が 1 時間に呼ぶ回数を 300 以下に保つ)
@@ -85,6 +88,7 @@
 # =============================================================================
 set -uo pipefail
 
+main() {
 usage() { echo "usage: pr-land.sh <PR number or PR URL> [--repo <owner/name>] [--squash|--merge] [--tag <name>] [--keep-branch] [--match-head <sha>] [--subject <text>] [--body-file <file>] [--author-email <address>]" >&2; exit 2; }
 how="--squash"; tag=""; keep=0; pr=""; named=""; subject=""; body_file=""; author=""; repo=""
 while [ $# -gt 0 ]; do
@@ -613,3 +617,5 @@ if [ -n "${tag}" ]; then
     git push -q origin "${tag}" || stop "${tag} is placed here but was not pushed"
     echo "pr-land: ${tag} placed on ${commit:0:7} and pushed"
 fi
+}
+main "$@"; exit

@@ -4,18 +4,25 @@ macOS には client と関係の無い `/usr/bin/tabs` (端末のタブ幅の命
 PATH を前から見て、 OS の folder (`OS_FOLDERS`) の外に在る最初の実行できる `tabs` を client の物とする。 無ければ None (= shell では
 何も出さずに終了コード 1)。 呼び手ごとに命令を差し替える環境変数 (試験が作り物を渡すため) の名前を渡すと、 その値 (絶対 path か名前) を
 そのまま使い、 OS の folder の見分けはしない。 試験は tests/test-client-tabs.sh。
+
+`tabs_items` は `tabs … --json` を 1 回打って行の並びを返し、 読めなかった時は理由 (時間切れ・終了コード・読めない答え) を返す
+(呼ぶのは startup/deck_lines.py と lib/operator_deck.py。 試験は tests/test-deck-lines.sh)。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 COMMAND_NAME = "tabs"
 #: client の `tabs` ではない同名の命令が入る、 OS の folder
 OS_FOLDERS: tuple[str, ...] = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+#: 理由に添える、 命令の言葉の長さの上限 (= 1 行に収める)
+SAID_LIMIT = 80
 
 
 def client_tabs(replacing_env: str | None = None, *, search_path: str | None = None,
@@ -33,6 +40,23 @@ def client_tabs(replacing_env: str | None = None, *, search_path: str | None = N
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+def tabs_items(tabs: str, words: Sequence[str], *, timeout_s: float) -> tuple[list[dict], str | None]:
+    """`tabs <words>` の答えの行の並びと、 読めなかった理由。 読めた時の理由は None、 読めなかった時の並びは空。"""
+    try:
+        done = subprocess.run([tabs, *words], capture_output=True, text=True, timeout=timeout_s, check=False)
+    except subprocess.TimeoutExpired:
+        return [], f"no answer from tabs in {timeout_s:g} s"
+    except OSError as error:
+        return [], f"tabs could not be run: {error.strerror}"
+    said = " ".join((done.stderr or done.stdout).split())[:SAID_LIMIT]
+    if done.returncode != 0:
+        return [], f"tabs ended with {done.returncode}: {said}"
+    try:
+        return list(json.loads(done.stdout)["items"]), None
+    except (ValueError, KeyError, TypeError):
+        return [], f"not read: {said}"
 
 
 def main() -> int:

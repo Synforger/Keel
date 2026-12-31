@@ -3,13 +3,11 @@
 `tabs deck mine --json` を読み、 判定は lib/deck_settle.py に、 操作者の行は lib/operator_deck.py に任せる。 呼ぶのは
 steps.sh の step_deck (= `deck:` と `deck_to_settle:`、 締めの入口が流す) と step_operator_deck (= `operator_deck:`、 起動の入口が流す)。
 `--only <行の名前>...` は名指した行だけを出し、 要らない側の `tabs` の問い合わせはしない (= 名前の無い呼びは 3 行とも出す)。
-`tabs` の命令が無い (= client のタブの外) 時は何も出さず、 答えない・読めない時は UNKNOWN を出す。
+`tabs` の命令が無い (= client のタブの外) 時は何も出さず、 答えない・読めない時は UNKNOWN と理由を出す。
 呼ぶ命令は環境変数 `DECK_TABS` で差し替えられる (既定は lib/client_tabs.py が選ぶ client の `tabs`。 試験が作り物を渡すため。 操作者の行は `OPERATOR_DECK_TABS`)。
 """
 
-import json
 import os
-import subprocess
 import sys
 from datetime import date
 
@@ -17,22 +15,20 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import deck_settle  # noqa: E402
 import operator_deck  # noqa: E402
-from client_tabs import client_tabs  # noqa: E402
+from client_tabs import client_tabs, tabs_items  # noqa: E402
 
-TIMEOUT_SECONDS = 15
+#: 持つ行の答えを待つ上限。 締めの中だけで訊き、 人は待たない。 負荷の高い時の答えの実測の最大 26 秒 (421 回) の約 2 倍
+TIMEOUT_SECONDS = 60
 OWN_HELD = "deck"
 OWN_SETTLE = "deck_to_settle"
 OPERATOR_NAME = "operator_deck"
 
 
 def own_lines(tabs: str) -> list[str]:
-    """持つ行の 2 行 (`deck:`・`deck_to_settle:`)。 答えない・読めない時は UNKNOWN。"""
-    try:
-        done = subprocess.run([tabs, "deck", "mine", "--json"], capture_output=True, text=True,
-                              timeout=TIMEOUT_SECONDS, check=False)
-        rows = json.loads(done.stdout)["items"]
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
-        return [f"{deck_settle.HELD_HEAD} UNKNOWN", f"{deck_settle.LINE_HEAD} UNKNOWN"]
+    """持つ行の 2 行 (`deck:`・`deck_to_settle:`)。 答えない・読めない時は UNKNOWN と理由。"""
+    rows, why = tabs_items(tabs, ["deck", "mine", "--json"], timeout_s=TIMEOUT_SECONDS)
+    if why is not None:
+        return [f"{deck_settle.HELD_HEAD} UNKNOWN ({why})", f"{deck_settle.LINE_HEAD} UNKNOWN ({why})"]
     return [deck_settle.held_line(rows), deck_settle.settle_line(rows, date.today())]
 
 

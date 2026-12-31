@@ -18,6 +18,9 @@ BIG_BYTES = 300 * 1024  # 末尾から読む最初の量 (= 256 KiB) を超え�
 TAB = "ses_this"
 MACHINE = "here"  # 作り物の client の設定が答える、 この機械の名前
 NOTICE = "This message comes from the client"  # 作り物の番人が「client が打つ 1 行目」と答える文
+BEFORE_TURN = "2026-12-20T00:00:00+00:00"
+TURN_START = "2026-12-31T10:00:00.500Z"
+IN_TURN = "2026-12-31T10:00:30+00:00"
 # 作り物の `tabs`: 呼ばれた引数を calls に足し、 rows の file (無ければ落ちる) を答える
 FAKE_TABS = '''#!/bin/sh
 echo "$*" >> "$FAKE_DECK/calls"
@@ -58,7 +61,20 @@ def relayed(body: str = "終わりました。") -> dict:
 
 
 def row(**fields) -> dict:
-    return {"id": 1, "counterpart_tab": TAB, "waiting_on": "operator", "assignee": "agent:tiers/x", "state": "waiting", **fields}
+    """このタブが前の turn に出した問いの行 (= 返事とは別の話)。"""
+    return {"id": 1, "book": "personal", "counterpart_tab": TAB, "waiting_on": "operator", "assignee": "agent:tiers/x",
+            "state": "waiting", "title": "画面の帯の色を選べるようにする", "wait_condition": "帯の色は青と緑のどちらにするか",
+            "state_at": BEFORE_TURN, "created_at": BEFORE_TURN, **fields}
+
+
+def todo_row(**fields) -> dict:
+    """このタブが前の turn に作った、 操作者の手でやる行。"""
+    return row(waiting_on=None, wait_condition=None, assignee="operator", state="todo",
+               title="家の Mac で保護の 1 行を打つ", **fields)
+
+
+def stamped(line: dict, at: str) -> dict:
+    return {**line, "timestamp": at}
 
 
 class Cases:
@@ -206,17 +222,55 @@ def stranded_questions(cases: Cases) -> None:
     closes("「」の中の問いは数えない", "pass", [relayed(), said("受けた文は「入れますか？」でした。")], asks=0)
     closes("子のタブは何も言わない", "pass", [relayed(), ask], asks=0, child=True)
     closes("止めた後の続きの turn は通す (知らせるのは 1 回)", "pass", [relayed(), ask], asks=0, active=True)
-    closes("このタブの問いが操作者待ちなら何も言わない", "pass", [relayed(), ask], items=[row()], asks=1)
-    closes("このタブが作ったやるの行が在れば何も言わない", "pass", [relayed(), ask],
-           items=[row(waiting_on=None, assignee="operator", state="todo")], asks=1)
-    closes("別のタブの操作者待ちの行は数えない", "block", [relayed(), ask], items=[row(counterpart_tab="ses_other")], asks=1)
-    closes("帳面が別の機械に在り、 相手がこの機械の名前つきで返る行も数える", "pass", [relayed(), ask],
-           items=[row(counterpart_tab=f"{MACHINE}:{TAB}")], asks=1)
-    closes("別の機械の同じ id のタブの行は数えない", "block", [relayed(), ask], items=[row(counterpart_tab=f"there:{TAB}")], asks=1)
+    closes("別の話の問いが開いているだけなら知らせる", "block", [relayed(), ask], items=[row()], asks=1)
+    closes("別の話のやるの行が開いているだけなら知らせる", "block", [relayed(), ask], items=[todo_row()], asks=1)
+    same_questions(cases, closes)
     closes("Deck を読めない時は何も言わない", "pass", [relayed(), ask], items=None, asks=1)
     cases.deck([])
     cases.run([relayed(), ask])
     cases.expect("知らせの文は tabs deck ask を名指す", "True", str("tabs deck ask で出す" in cases.printed))
+
+
+def same_questions(cases: Cases, closes) -> None:
+    """黙るのは、 返事の問いと同じ問いが Deck で開いている時だけ。"""
+    opener = stamped(relayed(), TURN_START)
+    ask = said("2 つの案が残っています。どちらにしますか？")
+    closes("この turn で立てた問いは黙る", "pass", [opener, ask], items=[row(state_at=IN_TURN)], asks=1)
+    closes("この turn で作ったやるの行は黙る", "pass", [opener, ask],
+           items=[todo_row(state_at=IN_TURN, created_at=IN_TURN)], asks=1)
+    closes("この turn で出した提案の行は黙る", "pass", [opener, ask],
+           items=[row(state="provisional", waiting_on=None, wait_condition=None, state_at=IN_TURN)], asks=1)
+    closes("turn の頭の時刻が無ければ、 新しい行でも知らせる", "block", [relayed(), ask], items=[row(state_at=IN_TURN)], asks=1)
+    for text in ["personal#1 の答えをもらえますか。", "行 1 はどちらにしますか？",
+                 "帯の色は青と緑のどちらにするか、 決めてください。", "帯の色は青と緑の\nどちらにするか。 どうしますか？",
+                 "personal#1 に置いた問いです。 どちらにしますか？\n\n- 青\n- 緑", "残る問いはpersonal#1です。 どうしますか？"]:
+        closes(f"同じ問いを名指す「{text[:14]}」は黙る", "pass", [opener, said(text)], items=[row()], asks=1)
+    closes("やるの行の題を名指せば黙る", "pass", [opener, said("家の Mac で保護の 1 行を打つ件、 今日やれますか？")],
+           items=[todo_row()], asks=1)
+    for case, text in {
+        "番号の頭が同じだけの別の行": "personal#12 はどうしますか？",
+        "別の帳面の同じ番号": "company#1 はどうしますか？",
+        "PR の番号": "client #1 を入れますか？",
+        "「実行」に続く数": "流すのは実行 1 回だけにしますか？",
+        "締めより前の段落でだけ名指す": "personal#1 は答え待ちです。\n\n別の件で、 この形にしますか？",
+        "問いの行の題だけが同じ": "画面の帯の色を選べるようにする件の試験も足しますか？",
+    }.items():
+        closes(f"同じと言えない ({case}) は知らせる", "block", [opener, said(text)], items=[row()], asks=1)
+
+
+def talking_with_operator(cases: Cases) -> None:
+    """操作者と話している最中の問い返しは、 別の話の行が開いていても止めない。"""
+    asked_back = said("どちらの画面の話ですか？")
+    sheet = user(f'{NOTICE}\n<agent-message from="Deck" session="operator">\n<operator-said>\n色の件\n</operator-said>\n</agent-message>')
+    for case, turn in {
+        "操作者の発話で始まった": [user("直して"), asked_back],
+        "道具を使った後の問い返し": [user("直して"), tool("Read", file_path="/a"), result(), asked_back],
+        "作業中に操作者が打った": [relayed(), typed_while_working("それは違う"), asked_back],
+        "Deck の画面から操作者が送った": [sheet, asked_back],
+    }.items():
+        cases.deck([row()])
+        cases.expect(f"話している最中 ({case}) は止めない", "pass", cases.run(turn))
+        cases.expect(f"話している最中 ({case}): tabs を呼ばない", "0", str(cases.deck_calls()))
 
 
 def main() -> int:
@@ -226,6 +280,7 @@ def main() -> int:
         traces(cases)
         passes(cases)
         stranded_questions(cases)
+        talking_with_operator(cases)
     if cases.fails:
         return cases.fails
     cases.millis.sort()

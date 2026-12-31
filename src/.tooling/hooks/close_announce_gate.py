@@ -6,7 +6,8 @@
 予告と跡の見分けは `lib/close_announce.py`。 この file は payload と会話の記録と Deck を読み、 止める形に包む。
 
 置き去りの問いは、 今の turn が操作者の発話で始まらず (= 別のタブの連絡か知らせ)、 途中で操作者が打ってもおらず、 最後の文章が問いで終わり、
-このタブが出した操作者待ちの Deck の行が 1 つも無い時だけ止め、 `tabs deck ask` で出すと 1 回知らせる (= 判定は `lib/stranded_question.py`)。
+その問いと同じ問いを持つ、 このタブが出した操作者待ちの Deck の行が無い時に止め、 `tabs deck ask` で出すと 1 回知らせる (= 判定は `lib/stranded_question.py`)。
+同じと言えるのは、 行がこの turn の中で出たか、 返事の締めの段落がその行を番号か問いの文で名指す時だけ。 言えない時は止める。
 重さは、 問いで終わらない turn は文字の判定だけ。 `tabs` は他の条件が全部そろった時に 1 回だけ呼ぶ。 読めない時は止めない。
 - 通す物: `stop_hook_active` が真 (止めの繰り返しを防ぐ)・子のタブ (`AGENT_CHILD=1`)・読めない入力と記録 (= fail-open)
 - 記録は末尾から読み、 今の turn より前は読まない
@@ -23,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from close_announce import is_turn_start, last_text, unkept_announcement  # noqa: E402
-from stranded_question import ends_with_question, operator_took_part, waits_on_operator  # noqa: E402
+from stranded_question import ends_with_question, holds_same_question, operator_took_part, waiting_rows  # noqa: E402
 
 READ_FIRST_BYTES = 256 * 1024  # 末尾からまず読む量。 turn が長ければ倍にして読み足す
 READ_LIMIT_BYTES = 16 * 1024 * 1024  # これを超えても今の turn の頭が見えなければ通す
@@ -37,9 +38,9 @@ REASON = (
     "締めないなら、予告の文を書き直して、何をするかを書く。"
 )
 QUESTION_REASON = (
-    "この turn は操作者の発話で始まっていないのに、 操作者への問いで終わっていて、 このタブの操作者待ちの Deck の行がありません。"
+    "この turn は操作者の発話で始まっていないのに、 操作者への問いで終わっていて、 この問いを持つこのタブの Deck の行がありません。"
     "操作者はこの会話を見ていないので、 決めは tabs deck ask で出す (操作者の手でやる事は「やる」の行。 skill tab-messages)。"
-    "操作者への問いでなければ、 そのまま閉じる。"
+    "同じ問いの行が開いていれば、 締めの段落にその番号 (personal#N) を書く。 操作者への問いでなければ、 そのまま閉じる。"
 )
 
 
@@ -109,14 +110,15 @@ def open_rows() -> list[dict] | None:
 
 
 def stranded_question(path: str, last_message: str) -> str | None:
-    """操作者の居ない turn が、 Deck の行の無い問いで閉じる時の理由。 安い条件から順に当てる。"""
+    """操作者の居ない turn が、 同じ問いの Deck の行の無い問いで閉じる時の理由。 安い条件から順に当てる。"""
     tab = os.environ.get("PWA_SID")
     if not tab or (last_message and not ends_with_question(last_message)):
         return None
     rows = current_turn(path, is_opener)
     if not rows or not is_opener(rows[0]):
         return None
-    if not last_message and not ends_with_question(last_text(rows)):
+    answer = last_message or last_text(rows)
+    if not last_message and not ends_with_question(answer):
         return None
     from client_openings import all_openings  # noqa: PLC0415
     if operator_took_part(rows, all_openings()):
@@ -125,7 +127,8 @@ def stranded_question(path: str, last_message: str) -> str | None:
     if items is None:
         return None
     from client_config import client_machine, load_client_config  # noqa: PLC0415
-    if waits_on_operator(items, tab, client_machine(load_client_config(CONFIG_ENV))):
+    waiting = waiting_rows(items, tab, client_machine(load_client_config(CONFIG_ENV)))
+    if holds_same_question(waiting, answer, rows[0].get("timestamp")):
         return None
     return QUESTION_REASON
 

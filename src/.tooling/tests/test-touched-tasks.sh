@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests session-end/extract-touched-tasks.py (and touched_tasks.py): from a made-up conversation record it lists the Deck rows the
 # session touched, tells the ones it wrote from the ones it only read or mentioned, and goes red for a written row with no entry in
-# its `log.md` (a `tabs deck log`, or a `done` whose answer says it wrote the closing entry). A number printed inside a tool's answer
+# its `log.md` (a `tabs deck log`, or an answer of Deck that names the row it wrote an entry for, so that a log typed through a loop or a
+# shell function counts). A number printed inside a tool's answer
 # and a PR's `#` are not rows. `--except` lets a row go; no record is an exit 1.
 #
 #   bash .tooling/tests/test-touched-tasks.sh
@@ -61,6 +62,15 @@ assistant(13, bash("t12", "nice -n 19 tabs deck set 281 --next-step z"))
 assistant(14, bash("t13", "cat <<'EOF' > /tmp/x\ntabs deck set 282 --next-step z\nEOF"))
 assistant(15, bash("t14", "tabs deck work 283 --name made-only"))
 assistant(12, bash("t11", "python3 -c 'print(\"tabs deck set 280 --next-step z\")'"))
+# 番号が変数の for と関数: 命令の字面からは番号が読めず、 答えの行だけが番号を言う
+assistant(16, bash("t15", "tabs deck set 284 --next-step z; tabs deck set 285 --next-step z"))
+assistant(17, bash("t16", "for n in 284; do tabs deck log $n --what x | tail -1; done"))
+answer("t16", "経緯に 1 件足しました: personal#284  タスク  進行中  personal#279 に続く行")
+assistant(18, bash("t17", "note() { tabs deck done \"$1\" --evidence x; }; note 285"))
+answer("t17", "済にしました: personal#285  タスク  済  題  (置き場の log.md に「済」の 1 件を足しました)\n続きの候補:\n  #279 次の行")
+assistant(19, bash("t18", "for n in 287; do tabs deck log $n --what x; done"))
+answer("t18", "経緯に 1 件足しました: personal#287  タスク  進行中  題")
+assistant(20, bash("t19", "tabs deck unlink 758"))
 assistant(10, bash("t9", "python3 -c 'print(1)'  # `tabs deck log` で 1 件足す、 tabs deck done の 2 つ目 3 件"))
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     handle.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
@@ -91,6 +101,11 @@ check "a row only given its folder with work needs no entry" row_has "#283" "経
 check "a command behind nice -n is read" row_has "#281" "書いた"
 check "a line inside a heredoc is not a command" eval '! grep -qE "^#282  " <<<"${out}"'
 check "a command quoted inside another is not read" eval '! grep -qE "^#280  " <<<"${out}"'
+check "a log typed through a loop is read from its answer" row_has "#284" "経緯: 済"
+check "a done typed through a function is read from its answer" row_has "#285" "経緯: 済"
+check "a row the answer only mentions is still without an entry" row_has "#279" "経緯: 未"
+check "an answer alone does not make a row a touched one" eval '! grep -qE "#287  " <<<"${out}"'
+check "the number unlink takes is a line's, not a row's" eval '! grep -qE "#758  " <<<"${out}"'
 check "a PR's number is not a row" lacks "#632"
 check "a PR with no space is not a row" lacks "#633"
 check "a number in a tool's answer is not a row" lacks "#999"

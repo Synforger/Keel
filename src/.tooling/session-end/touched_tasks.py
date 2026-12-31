@@ -4,8 +4,9 @@
 - `tabs deck <命令> <番号>` を打った行。 書く命令 (`WRITE_VERBS`) は「書いた」、 読む命令と置き場を作るだけの `work` (`READ_VERBS`) は「読んだ」
 - アシスタントの文と操作者の発話に `<帳面>#<番号>` の形で出た行 (= 「読んだ」)
 
-「書いた」行は、 経緯 (`tabs deck log <番号>`) を足したかまで見る。 足したとは、 `tabs deck log` を打った時と、
-`tabs deck done` の返りが「置き場の log.md に「済」の 1 件を足しました」の時。 帳面が違っても番号が同じ行は 1 つに数える。
+「書いた」行は、 経緯 (`tabs deck log <番号>`) を足したかまで見る。 足したとは、 `tabs deck log <番号>` を打った時と、 Deck の返りの行が
+その番号の行に 1 件足したと言う時 (= `log` の答えと、 `done` の「置き場の log.md に「済」の 1 件を足しました」)。 返りを読むのは、 番号を
+変数にして for や shell の関数で打つと、 命令の字面には番号が無いため。 帳面が違っても番号が同じ行は 1 つに数える。
 """
 
 from __future__ import annotations
@@ -22,16 +23,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from shell_segments import segments, without_text  # noqa: E402
 
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
-# 行の番号を第 1 引数に取り、 行を書き換える命令
+# 行の番号を第 1 引数に取り、 行を書き換える命令 (= `unlink` が取るのは行でなく線の番号なので、 入れない)
 WRITE_VERBS = frozenset({"set", "start", "done", "wait", "todo", "someday", "cancel", "withdraw", "decide", "answer", "actual",
-                         "label", "unlabel", "log", "link", "unlink"})
+                         "label", "unlabel", "log", "link"})
 # 経緯の 1 件を求めない命令。 読む命令と、 置き場を作るだけの `work` (= 作っても経緯は `log` が足す)
 READ_VERBS = frozenset({"show", "record", "totals", "work"})
 # 番号を 2 つ取る命令 (= 結ぶ 2 つの行)
-TWO_ROW_VERBS = frozenset({"link", "unlink"})
+TWO_ROW_VERBS = frozenset({"link"})
 LOG_VERB = "log"
-DONE_VERB = "done"
-DONE_LOGGED = "置き場の log.md に「済」の 1 件を足しました"
+# Deck が経緯を 1 件足した時の返りの行。 足した行は、 頭の「<した事>: 」のすぐ後の番号だけで、 題や続きの中の番号は数えない
+LOGGED_ANSWER = re.compile(r"^(?:経緯に 1 件足しました: [A-Za-z][\w-]*#(?P<log>\d+)\b"
+                           r"|[^:#\n]+: [A-Za-z][\w-]*#(?P<done>\d+)\b.*置き場の log\.md に「済」の 1 件を足しました)", re.MULTILINE)
 KIND_WROTE = "書いた"
 KIND_READ = "読んだ"
 # 命令の前に付いて、 命令の語を変えない包み (= `nice -n N` は別に外す)
@@ -158,10 +160,16 @@ def _result_text(block: dict) -> str:
     return content if isinstance(content, str) else ""
 
 
+def answered_logs(answer: str) -> Iterator[int]:
+    """道具の返りの中で、 Deck が経緯を 1 件足したと言う行の番号。"""
+    for found in LOGGED_ANSWER.finditer(answer):
+        yield int(found["log"] or found["done"])
+
+
 def touched_rows(records: Iterable[dict], utterance: Callable[[dict], str | None]) -> list[TouchedRow]:
     """会話の記録の行から触った行を出す。 最後に触った順。 `utterance` は行が操作者の発話ならその文字を返す関数。"""
     rows: dict[int, TouchedRow] = {}
-    pending: dict[str, list[int]] = {}
+    logged: set[int] = set()
     for record in records:
         at = row_time(record)
         said = utterance(record)
@@ -170,9 +178,8 @@ def touched_rows(records: Iterable[dict], utterance: Callable[[dict], str | None
                 _touch(rows, number, [book], at).mentions += 1
         if record.get("type") == "user":
             for block in _blocks(record):
-                if block.get("type") == "tool_result" and DONE_LOGGED in _result_text(block):
-                    for number in pending.get(block.get("tool_use_id", ""), []):
-                        rows[number].is_logged = True
+                if block.get("type") == "tool_result":
+                    logged.update(answered_logs(_result_text(block)))
         if record.get("type") != "assistant":
             continue
         for block in _blocks(record):
@@ -186,8 +193,8 @@ def touched_rows(records: Iterable[dict], utterance: Callable[[dict], str | None
                         row.verbs.append(verb)
                         row.kinds.add(KIND_WROTE if verb in WRITE_VERBS else KIND_READ)
                         row.is_logged = row.is_logged or verb == LOG_VERB
-                        if verb == DONE_VERB:
-                            pending.setdefault(block.get("id", ""), []).append(number)
+    for number in logged & rows.keys():
+        rows[number].is_logged = True
     return sorted(rows.values(), key=lambda row: (row.at is None, row.at))
 
 

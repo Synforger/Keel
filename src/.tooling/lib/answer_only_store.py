@@ -4,7 +4,8 @@
 呼ぶのは `hooks/answer_only_mark.py` (印を置く・外す) と `hooks/answer_only_gate.py` (印を読む)。
 置き場は `$ANSWER_ONLY_STATE_DIR`、 無ければ `$AGENT_PLATFORM_ROOT/state/answer-only/`、 それも無ければ
 `~/.local/state/agent-answer-only/`。 1 session 1 file (`<session>.json`、 中身は発話の語と時刻)。
-turn の終わりと操作者の次の発話が印を外し、 操作者の問いの発話が置き直す。 `STALE_SECONDS` より古い印は、 置く時に消す (= 終わった session の分)。
+turn の終わり (Stop) は、 印にその turn の `prompt_id` を書く。 ほかの Stop の hook が差し戻して turn が続く間は同じ id なので効き続け、
+id の違う呼び出し (= 次の turn) には効かない。 操作者の次の発話が印を外すか置き直す。 `STALE_SECONDS` より古い印は、 置く時に消す (= 終わった session の分)。
 読めない・書けない時は、 印が無かった事にして通す (= fail-open)。 試験は tests/test-answer-only-gate.sh。
 """
 
@@ -47,14 +48,28 @@ class AnswerOnlyStore:
         """この session の印を外す (= 無ければ何もしない)。"""
         self._file(session).unlink(missing_ok=True)
 
-    def words(self, session: str) -> list[str]:
-        """この session の印の語 (= 印が無い・読めない時は空)。"""
+    def keep_for_prompt(self, session: str, prompt_id: str) -> None:
+        """turn が閉じようとする所で、 印をこの `prompt_id` の間だけの物にする。 前の id の印と、 id の分からない時の印は外す。"""
+        found = self._load(session)
+        if not prompt_id or found.get("prompt_id") not in (None, prompt_id):
+            self.clear(session)
+        elif found:
+            self._file(session).write_text(json.dumps({**found, "prompt_id": prompt_id}, ensure_ascii=False), encoding="utf-8")
+
+    def words(self, session: str, prompt_id: str) -> list[str]:
+        """この呼び出しに効く印の語 (= 印が無い・読めない・前の turn の物の時は空)。"""
+        found = self._load(session)
+        if found.get("prompt_id") not in (None, prompt_id):
+            return []
+        words = found.get("words")
+        return [word for word in words if isinstance(word, str)] if isinstance(words, list) else []
+
+    def _load(self, session: str) -> dict:
         try:
             found = json.loads(self._file(session).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return []
-        words = found.get("words") if isinstance(found, dict) else None
-        return [word for word in words if isinstance(word, str)] if isinstance(words, list) else []
+            return {}
+        return found if isinstance(found, dict) else {}
 
     def _file(self, session: str) -> Path:
         return self.directory / f"{UNSAFE_NAME.sub('_', session) or 'unknown'}.json"

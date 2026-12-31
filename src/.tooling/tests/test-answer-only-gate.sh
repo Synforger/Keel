@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-answer-only-gate.sh - 操作者が問うた turn と手を止めろと言った turn に、 書く手だけが止まり、 読む手は通り、 turn の終わりと次の発話で解ける事を試す。
+# test-answer-only-gate.sh - 操作者が問うた turn と、 分からないや手を止めろと言った turn に、 書く手だけが止まり、 読む手は通り、 turn の終わりと次の発話で解ける事を試す。
 # 作り物の UserPromptSubmit と Stop と PreToolUse の入力を hook に渡し、 止めた所と黙った所を見る。 外れた所ごとに FAIL を 1 行出す。
 set -u
 HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks"
@@ -16,14 +16,28 @@ print(json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": sys.argv[
 PY
 }
 
-# stop <session>: turn の終わりを hook に渡す
+# stop <session> [prompt_id]: turn の終わりを hook に渡す
 stop() {
-    printf '{"hook_event_name":"Stop","session_id":"%s","stop_hook_active":false}' "$1" | python3 "${HOOKS}/answer_only_mark.py"
+    printf '{"hook_event_name":"Stop","session_id":"%s","prompt_id":"%s","stop_hook_active":false}' "$1" "${2:-}" \
+        | python3 "${HOOKS}/answer_only_mark.py"
 }
 
-# call <session> <tool> <tool_input json>: 道具の hook に 1 回の呼び出しを渡し、 出力を返す
+# call <session> <tool> <tool_input json> [prompt_id]: 道具の hook に 1 回の呼び出しを渡し、 出力を返す
 call() {
-    printf '{"hook_event_name":"PreToolUse","session_id":"%s","tool_name":"%s","tool_input":%s}' "$1" "$2" "$3" | python3 "${HOOKS}/answer_only_gate.py"
+    printf '{"hook_event_name":"PreToolUse","session_id":"%s","prompt_id":"%s","tool_name":"%s","tool_input":%s}' "$1" "${4:-}" "$2" "$3" \
+        | python3 "${HOOKS}/answer_only_gate.py"
+}
+
+# shell <deny|pass> <case> <command>: 印のある session s1 に Bash の命令 1 本を渡す
+shell() {
+    expect "$2" "$1" "$(call s1 Bash "$(python3 -c 'import json,sys; print(json.dumps({"command": sys.argv[1]}))' "$3")")"
+}
+
+# tool <deny|pass> <tool> [tool_input json]: 印のある session s1 に道具の呼び出し 1 回を渡す
+tool() {
+    local input="${3:-}"
+    [ -n "${input}" ] || input='{}'
+    expect "$2 ${input}" "$1" "$(call s1 "$2" "${input}")"
 }
 
 # expect <case> <deny|pass> <output>
@@ -75,6 +89,79 @@ expect "注釈の中の rm は書く手でない" pass "$(call s1 Bash '{"comman
 expect "gh pr view は通る" pass "$(call s1 Bash '{"command":"gh pr view 12"}')"
 expect "割れない命令は通る" pass "$(call s1 Bash '{"command":"echo \"unterminated"}')"
 
+# 命令の文に見えている python の書き込みは、 heredoc でも -c でも書く手
+shell deny "heredoc の write_text" $'python3 - <<\'EOF\'\nfrom pathlib import Path\nPath("a").write_text("x")\nEOF'
+shell deny "heredoc の write_bytes" $'python3 <<EOF\nimport pathlib\npathlib.Path("a").write_bytes(b"x")\nEOF'
+shell deny "-c の open の w" 'python3 -c "open(\"a\", \"w\").write(\"x\")"'
+shell deny "-c の open の mode=a" "cd /x && python3 -I -c 'open(\"a\", mode=\"a\")'"
+shell deny "Path.open の w" $'uv run python - <<\'EOF\'\nfrom pathlib import Path\nwith Path("a").open("w") as handle:\n    handle.write("x")\nEOF'
+shell deny "shutil.rmtree" "python3 -c 'import shutil; shutil.rmtree(\"a\")'"
+shell deny "os.remove" "heavy-run --label x -- python3 -c 'import os; os.remove(\"a\")'"
+shell deny "from os import remove" $'python3 - <<\'EOF\'\nfrom os import remove as drop\ndrop("a")\nEOF'
+shell deny "Path.replace" "python3 -c 'from pathlib import Path; Path(\"a\").replace(\"b\")'"
+shell deny "パイプで python に渡す heredoc" $'cat <<\'EOF\' | python3\nimport os\nos.unlink("a")\nEOF'
+shell pass "python の読むだけの -c" "python3 -c 'print(open(\"a\").read().replace(\"w\", \"x\"))'"
+shell pass "python の読むだけの heredoc (rb と文字列の中の write_text)" $'python3 - <<\'EOF\'\nimport sys\nsys.stdout.write("write_text(")\nprint("os.remove(x)", open("a", "rb").read())\nEOF'
+shell pass "script の file の中の書き込みは見えないので通る" "python3 script.py --out a"
+shell pass "送る本文の中の python の書き込みは書く手でない" $'tabs send ses_1 /dev/stdin <<\'EOF\'\nos.remove("a")\nEOF'
+shell pass "python でない命令に渡す本文" $'grep -c x <<\'EOF\'\nimport os\nos.remove("a")\nEOF'
+
+# Deck は読む語のほかは全部書く手
+for verb in "run 1 --operator-said" "log 1 --what x" "notice add --title t" "calendar add t a b" "withdraw 2" "decide 2 --operator-said" \
+            "provisional 1" "work 1" "labels add n --note x" "milestone add t --due d" "add task t" "frobnicate 1"; do
+    shell deny "deck ${verb}" "tabs deck ${verb}"
+done
+shell deny "旗が先の deck の書き込み" "tabs deck --book personal log 1 --what x"
+for verb in "mine" "review" "show 1" "record 1" "totals 1" "list --assignee me --state open" "order" "books" "labels" "milestone" \
+            "milestone --state open" "proposals --check" "outlook" "notice list" \
+            "calendar 2026-01-01T00:00:00+09:00 2026-01-02T00:00:00+09:00" \
+            "labels 2>/dev/null" "labels --book personal" "--book personal mine" "add --help" ""; do
+    shell pass "deck ${verb}" "tabs deck ${verb}"
+done
+shell pass "deck の読みの後ろのパイプ" "tabs deck milestone 2>&1 | head -5"
+
+# ブラウザで押す・打つ・送る操作は書く手、 見る操作は通る
+for action in left_click right_click double_click triple_click type key left_click_drag; do
+    tool deny mcp__claude-in-chrome__computer "{\"action\":\"${action}\"}"
+done
+for action in screenshot scroll scroll_to zoom wait hover; do
+    tool pass mcp__claude-in-chrome__computer "{\"action\":\"${action}\"}"
+done
+for name in form_input file_upload upload_image javascript_tool shortcuts_execute tabs_close_mcp gif_creator; do
+    tool deny "mcp__claude-in-chrome__${name}"
+done
+for name in read_page get_page_text find navigate tabs_context_mcp tabs_create_mcp read_console_messages read_network_requests; do
+    tool pass "mcp__claude-in-chrome__${name}"
+done
+tool pass mcp__claude-in-chrome__browser_batch '{"actions":[{"name":"navigate","input":{"url":"x"}},{"name":"computer","input":{"action":"screenshot"}}]}'
+tool deny mcp__claude-in-chrome__browser_batch '{"actions":[{"name":"find","input":{}},{"name":"computer","input":{"action":"type","text":"x"}}]}'
+tool deny mcp__claude-in-chrome__browser_batch '{"actions":"broken"}'
+
+# ほかの mcp の道具は、 名前が読む語の物だけ通る
+for name in mcp__claude_ai_Slack__slack_read_channel mcp__claude_ai_Slack__slack_search_public mcp__claude_ai_Claude_Docs__read \
+            mcp__claude_ai_Claude_Docs__query mcp__claude_ai_Claude_Docs__guide mcp__plugin_claude-platform_docs__search_docs \
+            mcp__plugin_claude-platform_docs__get_doc mcp__claude-code-remote__list_events mcp__notion__notion-fetch; do
+    tool pass "${name}"
+done
+for name in mcp__claude_ai_Slack__slack_send_message mcp__claude_ai_Slack__authenticate \
+            mcp__claude_ai_Google_Drive__complete_authentication mcp__claude_ai_Claude_Docs__update \
+            mcp__claude_ai_Claude_Docs__batch mcp__claude_ai_Gmail__create_draft mcp__x__mark_as_read; do
+    tool deny "${name}"
+done
+
+# 型の設定は、 書く手を持つ道具の全部でこの hook を呼ぶ
+missed="$(python3 - "${HOOKS}/../../templates/claude-parent.json" "${HOOKS}/../lib" <<'PY'
+import json, re, sys
+sys.path.insert(0, sys.argv[2])
+from answer_only import WRITING_TOOLS
+entries = json.load(open(sys.argv[1], encoding="utf-8"))["settings"]["hooks"]["PreToolUse"]
+matcher = next(entry["matcher"] for entry in entries if "answer_only_gate" in entry["hooks"][0]["command"])
+names = sorted(WRITING_TOOLS) + ["Bash", "mcp__claude-in-chrome__computer", "mcp__claude_ai_Slack__slack_send_message"]
+print(" ".join(name for name in names if not re.search(matcher, name)))
+PY
+)"
+[ -z "${missed}" ] || { echo "FAIL 型の matcher が hook を呼ばない道具: ${missed}"; fails=$((fails + 1)); }
+
 # 印の無い session は止まらない
 expect "別の session は止まらない" pass "$(call s2 Edit '{"file_path":"/x/a.md"}')"
 
@@ -96,6 +183,48 @@ say s9 "Message from another session, relayed by the client (the operator did no
 expect "印の turn が閉じた後に別のタブの連絡で開いた turn の Edit は通る" pass "$(call s9 Edit '{"file_path":"/x/a.md"}')"
 stop s10
 expect "印の無い session の turn の終わりは何もしない" pass "$(call s10 Edit '{"file_path":"/x/a.md"}')"
+
+# 差し戻しで turn が続く間は印が残り、 次の turn (= prompt_id が変わる) では解ける
+say s20 "なんで？"
+stop s20 p1
+expect "差し戻しで続く turn の Edit は止まる" deny "$(call s20 Edit '{}' p1)"
+stop s20 p1
+expect "2 回目の差し戻しの後も止まる" deny "$(call s20 Edit '{}' p1)"
+expect "次の turn の Edit は通る" pass "$(call s20 Edit '{}' p2)"
+stop s20 p2
+expect "次の turn が差し戻されて続いても通る" pass "$(call s20 Edit '{}' p2)"
+say s21 "なんで？"
+stop s21 p1
+stop s21 p2
+expect "道具を呼ばない次の turn の終わりで印が消える" pass "$(call s21 Edit '{}' p1)"
+say s22 "なんで？"
+stop s22 p1
+say s22 "どう？"
+expect "閉じた後の新しい問いは印を置き直す" deny "$(call s22 Edit '{}' p3)"
+
+# 分からないと言う発話は「？」が無くても止め、 理由は先に説明だけを返すと言う
+judged deny "意味わからん"
+judged deny "この表は意味がわからんね"
+judged deny "画面がわけわからん状態"
+judged deny "中身がよくわからん"
+judged deny "仕組みがわからない"
+judged deny "順番がわかんない"
+judged deny "意味不明"
+judged deny "なんで進むんだ"
+judged deny "なんで勝手に進めてんの"
+judged pass "なんで進まないの、 直して"
+judged pass "なんで進んでないの。 直して"
+judged pass "わからんかったら聞いて、 進めて"
+judged pass "外から分からないようにして"
+judged pass "分かった、 進めて"
+say s23 "意味わからん"
+printf '%s' "$(call s23 Edit '{}')" | grep -q '「意味わからん」.*先に分かる説明だけを返' \
+    || { echo "FAIL 分からないの理由が、 先に説明を返すと言わない"; fails=$((fails + 1)); }
+say s24 "どう？"
+reason="$(call s24 Edit '{}')"
+printf '%s' "${reason}" | grep -q '先に分かる説明' && { echo "FAIL 問いだけの理由が、 説明の文を出す"; fails=$((fails + 1)); }
+printf '%s' "${reason}" | grep -q 'script の file の中の書き込みは見えないので通ります' \
+    || { echo "FAIL 理由が script の中の書き込みを言わない: ${reason}"; fails=$((fails + 1)); }
 
 # 疑問形の記号が 1 つでも在れば、 頼みの語が同じ文に在っても止める
 judged deny "普通にそれら入れて計り直したほうがいいんじゃない？？？いつまでに終わる？？何を入れる？"

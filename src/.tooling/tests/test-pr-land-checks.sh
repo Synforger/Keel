@@ -38,7 +38,7 @@ land() {    # land <gh が stderr に出す文>
         bash "${LAND}" 7 2>&1)
 }
 asked() { grep -c "^pr checks" "${WORK}/calls"; }
-merges() { grep -c "^pr merge" "${WORK}/calls"; }
+merges() { grep -cE "^api -X PUT [^ ]*/merge " "${WORK}/calls"; }
 
 out="$(land "GraphQL: Resource not accessible by personal access token (node.statusCheckRollup)")"; code=$?
 check "読めない token では 1 回で止まる (exit ${code}、 読み $(asked) 回)" "$([ "${code}" -eq 1 ] && [ "$(asked)" = 1 ]; echo $?)"

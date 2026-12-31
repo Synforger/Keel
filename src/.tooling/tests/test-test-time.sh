@@ -103,6 +103,20 @@ DURATIONS="$(printf '== slowest 10 durations ==\n'; for n in 1 2 3 4 5 6 7 8 9 1
 check "pytest の遅い所を上から 10 本読む" \
     judge '(lambda s: "test_n10" in s and "test_n11" not in s and "19.50s call" in s)("\n".join(slowest_lines(O)))' "" "" "${DURATIONS}"
 
+# --- 受付の命令の空き待ちの秒 (= heavy-waits.jsonl の行) ----------------------------------------------------------
+check "受付の命令のラベルを、 出た順に読む" judge 'intake_labels(C) == ("a", "b", "c")' \
+    'heavy-run --label a -- pytest; python3 x/heavy_run.py --where local --label=b -- pytest && heavy-run --label "c" -- task ci'
+check "受付の命令でない命令のラベルは読まない" judge 'intake_labels(C) == ()' 'docker run --label a x; pytest -q'
+WAITS="$(python3 -c 'import json
+from datetime import datetime
+for at, seconds in ((130, 30), (140, 30), (170, 10)):
+    print(json.dumps({"at": datetime.fromtimestamp(at).astimezone().isoformat(), "label": "a", "sid": "t", "waited_seconds": seconds}))
+print("{broken"); print("[1]"); print(json.dumps({"at": "x", "label": "a", "sid": "t", "waited_seconds": 5}))')"
+check "同時に待った分は 1 回だけ数え、 読めない行は飛ばす" \
+    judge 'waited_seconds(O.splitlines(), tab="t", labels=("a",), since=100, until=200) == 50' "" "" "${WAITS}"
+check "流しが始まる前から待っていた分は、 始まりから数える" \
+    judge 'waited_seconds(O.splitlines(), tab="t", labels=("a",), since=120, until=135) == 10' "" "" "${WAITS}"
+
 # --- 基準の鍵は (repo の根, 命令, 選んだ area の組)。 入口の 1 行 `test-select:` から取る --------------------------------
 SEL_NONE=$'test-select: kind=none areas=- files=0\n'
 sel_part() { printf 'test-select: kind=part areas=%s files=3\n' "$1"; }

@@ -26,7 +26,7 @@ import math
 import os
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -91,6 +91,10 @@ CLOSING_HEADS = (
 )
 #: 受付の命令の名前 (= 器が置く `heavy-run` と、 repo の型の file の名 `heavy_run.py`。 前の物を包みとして外し、 `--` の後ろを命令と読む)
 INTAKE_COMMANDS = ("heavy-run", "heavy_run.py")
+#: 命令の中の、 受付の命令に渡したラベル (= 空き待ちの記録の行を引く鍵。 変数の入ったラベルは記録と字が合わないので当たらない)
+INTAKE_LABEL = re.compile(r"(?:heavy-run|heavy_run\.py)[^;&|\n]*?\s--label[ =](['\"]?)([^\s'\"]+)\1")
+#: 空き待ちの記録の時刻は秒の単位なので、 流しの始まりと終わりの両側に持たせる余り
+WAIT_CLOCK_SLACK_SECONDS = 1.0
 INTAKE_SEPARATOR = "--"
 PYTHON_COMMANDS = ("python", "python3")
 #: 全体の流しを通す理由の印 (= 命令の頭の代入)。 夜の窓は時計で確かめ、 ほかは申告のまま通して記録に残す
@@ -641,6 +645,32 @@ def is_closing_hand(command: str) -> bool:
         if _matches_head(words, CLOSING_HEADS):
             return True
     return False
+
+
+def intake_labels(command: str) -> tuple[str, ...]:
+    """命令の中で受付の命令 (`heavy-run --label <名>`) に渡したラベル (= 出た順。 無ければ空)。"""
+    return tuple(match[2] for match in INTAKE_LABEL.finditer(command))
+
+
+def waited_seconds(wait_lines: list[str], *, tab: str, labels: Sequence[str], since: float, until: float) -> float:
+    """受付の命令が空きを待った秒 (= `heavy-waits.jsonl` の行のうち、 同じタブ・同じラベルで、 流しの間に入った物)。
+    同時に待った分は重なりを 1 回だけ数える。 読めない行は飛ばし、 当たる行が無ければ 0。"""
+    spans: list[tuple[float, float]] = []
+    for line in wait_lines:
+        try:
+            row = json.loads(line)
+            entered = datetime.fromisoformat(row["at"]).timestamp()
+            began = entered - float(row["waited_seconds"])
+            is_own = row["sid"] == tab and row["label"] in labels
+        except (ValueError, KeyError, TypeError):
+            continue
+        if is_own and since - WAIT_CLOCK_SLACK_SECONDS <= entered <= until + WAIT_CLOCK_SLACK_SECONDS:
+            spans.append((max(began, since), min(entered, until)))
+    total, reached = 0.0, since
+    for began, entered in sorted(spans):
+        total += max(0.0, entered - max(began, reached))
+        reached = max(reached, entered)
+    return total
 
 
 def slowest_lines(output: str, count: int = SLOWEST_COUNT) -> list[str]:

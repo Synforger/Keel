@@ -42,6 +42,7 @@
   閉じたタブは結果の行も書かないので、 記録の claude の process が居ない (か始まりの時刻が違う) 物も捨てる。
   pid の欄の無い記録は、 結果の行と 30 分の窓で判定する
 - PostToolUse: まず終わった background の記録を終わりにする。 始まりと比べて秒数を出し、 基準と比べる。
+  受付の命令が空きを待った秒 (= `heavy-waits.jsonl` の、 同じタブとラベルの行) は試験の秒から引く (= 混んだ日の待ちで鳴らさず、 基準にも混ぜない)
   基準の鍵は (repo の根, 命令, 出力の入口の 1 行が選んだ area の組)。 1 行が `none` の流しは記録しない。 1 行が無い流しは今の鍵
   線を越えたら鳴りを残して文脈に文を足す。 収まれば基準を更新し、 同じ鍵の鳴りを消す。 `run_in_background` の命令は、 ここでは終わりにしない
 - PostToolUseFailure: 始まりの記録を捨てるだけ (= 失敗した試験の時間は基準にしない)
@@ -106,6 +107,7 @@ from test_time import (  # noqa: E402
     parse_selections,
     find_task_notification,
     has_ended,
+    intake_labels,
     is_unwrapped_heavy_run,
     is_owner_gone,
     ring_limit,
@@ -115,6 +117,7 @@ from test_time import (  # noqa: E402
     selection_label,
     slowest_lines,
     test_runs,
+    waited_seconds,
 )
 from test_time_store import (  # noqa: E402
     OUTPUT_TAIL_BYTES,
@@ -122,6 +125,7 @@ from test_time_store import (  # noqa: E402
     TestTimeStore,
     claude_process,
     current_time,
+    heavy_wait_lines,
     probe_output,
     process_is_alive,
     process_started,
@@ -349,7 +353,7 @@ def before_call(payload: dict, store: TestTimeStore, now: float) -> str | None:
     store.start(tool_use_id, {
         "session": session, "repo": root, "command": runs_label(root, runs), "started_at": now,
         "background": bool(tool_input.get("run_in_background")), "tool_use_id": tool_use_id,
-        "timed": is_timed_alone(command), "kind": kind, "full_run_reason": reason,
+        "timed": is_timed_alone(command), "tab": os.environ.get("PWA_SID") or "", "labels": intake_labels(command), "kind": kind, "full_run_reason": reason,
         "transcript_path": payload.get("transcript_path") or "", **owner_fields(),
     })
     return None
@@ -364,6 +368,9 @@ def judge(record: dict, output: str, now: float, store: TestTimeStore) -> str | 
     if selection is not None and selection.kind == KIND_NONE:
         return None
     elapsed = now - record["started_at"]
+    if record.get("labels"):
+        elapsed -= waited_seconds(heavy_wait_lines(), tab=record.get("tab") or "", labels=record["labels"],
+                                  since=record["started_at"], until=now)
     key = baseline_key(record["repo"], record["command"], selection)
     base = store.load_base(key)
     if rings(base, elapsed):

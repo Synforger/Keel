@@ -688,6 +688,48 @@ check "入口の宣言が無い repo は今まで通り何も言わない" silen
 rmdir "${REPO}/.tooling/repo" "${REPO}/.tooling" 2>/dev/null
 reset
 
+# --- 受付の命令 (heavy-run) が空きを待った秒は、 試験の秒に数えない ------------------------------------------------
+waited() { # <入った時刻 (秒)> <ラベル> <タブ> <待った秒>: heavy-run が書くのと同じ形の 1 行を足す
+    mkdir -p "${AGENT_PLATFORM_ROOT}/state/platform"
+    python3 -c 'import json,sys
+from datetime import datetime
+at,label,sid,seconds=sys.argv[1:]
+print(json.dumps({"at": datetime.fromtimestamp(float(at)).astimezone().isoformat(timespec="seconds"), "label": label, "sid": sid,
+                  "waited_seconds": float(seconds), "reasons": {}}))' "$@" >> "${AGENT_PLATFORM_ROOT}/state/platform/heavy-waits.jsonl"
+}
+no_waits() { rm -f "${AGENT_PLATFORM_ROOT}/state/platform/heavy-waits.jsonl"; }
+WRAPPED="heavy-run --label many -- pytest -q tests/test_a.py 2>&1 | tail -3"
+export PWA_SID=ses_a
+reset; no_waits
+ran sA w1 "${WRAPPED}" 1000 1010 > /dev/null
+waited 2040 many ses_a 40
+out="$(ran sA w2 "${WRAPPED}" 2000 2050)"
+check "40 秒待ってから 10 秒走った試験は鳴らない" silent <<< "${out}"
+check "待った秒は基準にも混ざらない" [ "$(base_value)" = "10.0" ]
+out="$(ran sA w3 "${WRAPPED}" 3000 3050)"
+check "待ち無しで本体が線を越えた試験は鳴る" mentions "50.0秒" <<< "${out}"
+reset; no_waits
+ran sA w4 "${WRAPPED}" 1000 1010 > /dev/null
+waited 2020 many ses_a 20
+check "待った後に本体が線を越えた試験も、 本体の秒で鳴る" mentions "30.0秒" <<< "$(ran sA w5 "${WRAPPED}" 2000 2050)"
+for other in "2040 many ses_b 40" "2040 another ses_a 40" "1990 many ses_a 40"; do
+    reset; no_waits
+    ran sA w6 "${WRAPPED}" 1000 1010 > /dev/null
+    # shellcheck disable=SC2086  # 時刻・ラベル・タブ・秒の 4 語
+    waited ${other}
+    check "別のタブ・別のラベル・前の流しの待ちは引かない: ${other}" mentions "50.0秒" <<< "$(ran sA w7 "${WRAPPED}" 2000 2050)"
+done
+reset; no_waits
+ran sA w8 "${WRAPPED}" 1000 1010 > /dev/null
+: > "${T}/ts-w.jsonl"
+hook PreToolUse sA w9 "${WRAPPED}" 2000 1 "" "${REPO}" "${T}/ts-w.jsonl" > /dev/null
+waited 2040 many ses_a 40
+enqueue "${T}/ts-w.jsonl" w9 2050 completed "${T}/no-output"
+hook PreToolUse sB w10 'ls' 2100 0 "" "${REPO}" "${T}/ts-w.jsonl" > /dev/null
+check "background の流しの待ちも、 別のタブの hook が終わりにした時も引く" no_ring
+unset PWA_SID
+reset; no_waits
+
 # --- 壊れた状態・入力は通す (= fail-open) --------------------------------------------------------------------
 reset
 mkdir -p "${STATE}/ringing" "${STATE}/running"

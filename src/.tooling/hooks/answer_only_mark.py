@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""操作者が問うた発話と、 分からないや手を止めろと言った発話に、 その turn の間の印を置く hook の入口 (= 止めるのは `answer_only_gate.py`)。
+"""操作者が問うた発話と、 分からないや手を止めろと言った発話に印を置く hook の入口 (= 止めるのは `answer_only_gate.py`)。
 
 `templates/claude-parent.json` の UserPromptSubmit と Stop から呼ぶ。 UserPromptSubmit では payload の `prompt` を `lib/answer_only.py` で判定し、
-答えだけを求める発話ならその session に印 (= 発話の語) を置き、 操作者の別の発話は印を外す。 別のタブの連絡と client の封筒は操作者の発話でないので、
-印に触らない。 turn の終わりの Stop は外さずに `prompt_id` を書く: ほかの Stop の hook は並んで走るので、 差し戻すかはここから見えず、
+答えだけを求める発話なら印 (= 発話の語) を置き、 操作者の別の発話は印を外す。 手を止めろと言う語の印は次の操作者の発話まで持ち続ける。
+別のタブの連絡と client の封筒は操作者の発話でないので印に触らず、 client の締めの頼みだけはその turn を通す。
+turn の終わりの Stop は、 その turn だけの印を外さずに `prompt_id` を書く: ほかの Stop の hook は並んで走るので、 差し戻すかはここから見えず、
 差し戻しで続く turn は同じ id を持ち、 別のタブの連絡や裏の命令の知らせで開く次の turn は新しい id を持つ。
 読めない入力は黙って通す (= fail-open)。 試験は tests/test-answer-only-gate.sh。 外す時は `templates/claude-parent.json` のこの 2 行を消す。
 """
@@ -13,8 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from answer_only import answer_only_words, operator_text  # noqa: E402
+from answer_only import answer_only_words, is_holding  # noqa: E402
 from answer_only_store import AnswerOnlyStore  # noqa: E402
+from operator_words import is_close_request, prompt_words  # noqa: E402
 
 
 def main() -> int:
@@ -28,13 +30,16 @@ def main() -> int:
             store.keep_for_prompt(session, payload.get("prompt_id") or "")
             return 0
         prompt = payload.get("prompt") or ""
-        if not operator_text(prompt):
-            return 0
-        words = answer_only_words(prompt)
-        if words:
-            store.mark(session, words)
-        else:
-            store.clear(session)
+        if prompt_words(prompt) is not None:
+            words = answer_only_words(prompt)
+            if is_holding(words):
+                store.hold(session, words)
+            elif words:
+                store.mark(session, words)
+            else:
+                store.clear(session)
+        if is_close_request(prompt):
+            store.pass_closing(session)
     except Exception:  # noqa: BLE001  hook は何があっても作業を止めない
         return 0
     return 0

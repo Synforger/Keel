@@ -2,18 +2,20 @@
 """操作者が問うた turn と、 分からないや手を止めろと言った turn に、 書く手を止める判定の部品。 file にも状態にも触らない。
 
 呼ぶのは `hooks/answer_only_mark.py` (発話の判定) と `hooks/answer_only_gate.py` (道具の判定)。
+止める長さは語で 2 つに分かれる。 `HOLDING` の語が 1 つでも在れば次の操作者の発話まで、 ほかの語と記号だけならその turn の間。
 発話が答えだけを求めるのは、 操作者が打った文に次のどれかが 1 つでも在る時 (`STOP_SIGNS`)。 同じ文に頼み (進めて・入れて の類) が在っても答えだけにする。
 - 疑問形の記号 (`？` か `?`)。 URL の中の `?` は数えないが、 URL の末尾に付いた `?` は数える
 - 分からないと言う語 (`CONFUSED`: 意味わからん・わけわからん・わからん・わからない・わかんない・意味不明・なんで進むんだ の類)。 理由の文は先に説明だけを返すと言う。 頼み方の「分からないように」「わからんかったら」と、 進まない事を問う「なんで進まない」は数えない
-- 手を止めると言い切る語 (何もせず・何もしないで・保留・待って・声をかけるまで待)。 操作者自身が待っている形と順を言う形 (待ってます・待ってる・待っています・待ってた・待ってん・待ってから) は止める語にしない、 答えを先にと順を指す語 (まず答え・まずは答え・先に答え・答えてまず・答えを先に の類)
+- 手を止めると言い切る語 (`HOLDING`: 何もせず・何もしないで・保留・待って・声をかけるまで待・動くな・勝手に送るな・止まれ)。 操作者自身が待っている形と順を言う形 (待ってます・待ってる・待っています・待ってた・待ってん・待ってから) は数えない。 条件の付いた「止まれ」(まで・たら・なら・時は の後ろ) と「止まれば」の類も数えない。 「止めろ」「やめろ」は頼みにも使うので入れない
+- 答えを先にと順を指す語 (まず答え・まずは答え・先に答え・答えてまず・答えを先に の類)
 どれも無ければ、 「答えて」「どう思う」「確認して」の類が在っても、 記号の無い問いの形でも、 答えだけにしない。
-別のタブの連絡・client の封筒 (1 行目の次か先頭が `<` で始まる物)・貼り付けた中身は、 操作者の言葉に数えない。
+操作者の言葉の読み (= 別のタブの連絡・client の封筒・貼り付けた中身は数えず、 Deck の画面から書いた言葉は数える) は `operator_words.prompt_words` が持つ。
 書く手は次の物。
 - file を書く道具 (`WRITING_TOOLS`)
 - 書く Bash (削除・移動・コピー・リダイレクト・sed -i・git と tabs と gh の書き込み)
 - 命令の文に見えている python の書き込み (-c の引数と、 python に渡す heredoc の中身を構文で読む)
 - `tabs deck` の、 読む語の一覧に無い語の全部
-- ブラウザで押す・打つ・送る操作と、 名前が読む語でない mcp の道具
+- ブラウザで押す・打つ・送る操作と、 名前が読む語でない mcp の道具 (図を見せる `MCP_SHOWS` は答えを見せる手なので通す)
 読む Bash (ls・cat・grep・git の log と status と diff・tabs の一覧)・別のタブに訊く `tabs send`・読む道具は止めない。 script の file の中の書き込みは見えないので通す。
 `tabs send` の本文は file を書かずに標準入力から渡す (`tabs send <宛先> /dev/stdin <<'EOF'`)。 本文の file を書く手は止めるので、 止める理由の文がこの形を名指す。
 `hooks/startup_reads.py` の「書く手」は起動の区切りを決める狭い定義で、 ここでは止める側の広い定義を別に持つ。
@@ -31,19 +33,20 @@ TYPE_CHECKING = False  # 型の検査だけが真と読む名前: `typing` の�
 if TYPE_CHECKING:
     import ast  # 実行では使う関数の中で読む: 印の無い呼びもこの部品を読むので、 読み込みを伸ばさない
 
+# 発話の語の正規表現は文字で持ち、 使う時に組み立てる: 道具の前の hook もこの部品を読むので、 読み込みを伸ばさない
 CONFUSED = (
     r"(?:(?:意味(?:が|も|は)?(?:全然|まったく|よく)?|(?:わけ|訳)(?:が|も)?)?"
     r"(?:わか|分か|解か|判か)(?:らん(?!かったら)|らない|んない)(?!ように)"
     r"|意味不明"
     r"|(?:なんで|何で|なぜ|何故)[^。、\n]{0,10}?進(?:む|んで(?!い?な)|んだ|める|めて(?!い?な|くれ|ほし|欲し|もら)|めた))"
 )
-CONFUSION = re.compile(CONFUSED)
-STOP_SIGNS = re.compile("[?？]|何もせず|何もしないで|保留|待って(?![まるいたかん])|声をかけるまで待|(?:まず|先に)は?答え|答え(?:て|ろ)?まず|答えを(?:まず|先に)"
-                        "|" + CONFUSED)
+HOLDING = (r"何もせず|何もしないで|保留|待って(?![まるいたかん])|声をかけるまで待"
+           r"|動くな(?![らんどりのぁあ])|勝手に送るな(?![らんど])|止まれ(?![ばるなそずまてた])")
+# 条件の付いた「止まれ」は仕事の区切り方の指示なので、 判定の前に落とす。 「直さないなら」の形は条件でなく叱る言い方
+CONDITIONAL_HALT = r"(?:まで|たら|だら|(?<!ない)なら|時は|ときは|場合は)[^。、！？!?\s]{0,6}?止まれ"
+STOP_SIGNS = "[?？]|(?:まず|先に)は?答え|答え(?:て|ろ)?まず|答えを(?:まず|先に)|" + HOLDING + "|" + CONFUSED
 # URL の中の ? はクエリで問いではないので、 判定の前に URL を落とす。 末尾の ? はクエリでないので残し、 空白なしで続く日本語は URL に含めない
 URL = re.compile(r"https?://[!-~]*(?<!\?)")
-PASTED_BLOCK = re.compile(r"<pasted_content[^>\n]*>.*?</pasted_content[^>\n]*>", re.DOTALL)
-PASTED_TAG = re.compile(r"</?pasted_content[^>\n]*>\n?")
 
 WRITING_TOOLS = frozenset({
     "Edit", "Write", "NotebookEdit", "CronCreate", "CronDelete", "RemoteTrigger",
@@ -82,6 +85,7 @@ MODULE_WRITERS = {
 MODULES_OPENING_A_PATH = frozenset({"io", "codecs", "gzip", "bz2", "lzma", "tarfile", "builtins"})  # open(path, mode) の形
 OPEN_MODE = re.compile(r"[rwaxbtU+]{1,4}(?::\w*)?")
 OS_WRITE_FLAGS = frozenset({"O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND"})
+MCP_SHOWS = frozenset({"mcp__easel__chart"})  # 図を見せる: 答えを返す手
 CHROME = "mcp__claude-in-chrome__"
 CHROME_LOOKS = frozenset({
     "read_page", "get_page_text", "find", "navigate", "tabs_context_mcp", "tabs_create_mcp", "read_console_messages",
@@ -96,17 +100,21 @@ REDIRECTION = re.compile(r"(?:\d*|&)>>?(.*)\Z", re.DOTALL)
 
 
 def operator_text(prompt: str) -> str:
-    """操作者が打った文。 別のタブの連絡と client の封筒と貼り付けた中身を除き、 無ければ空。"""
-    text = PASTED_TAG.sub("", prompt).lstrip()
-    lines = text.split("\n", 2)
-    if text.startswith("<") or (len(lines) > 1 and lines[1].startswith("<")):
-        return ""
-    return PASTED_BLOCK.sub("", prompt).strip()
+    """操作者が打った文。 無ければ空。"""
+    from operator_words import prompt_words  # noqa: PLC0415  道具の前の hook もこの部品を読むので、 使う時に読む
+
+    return prompt_words(prompt) or ""
 
 
 def answer_only_words(prompt: str) -> list[str]:
     """答えだけを求める発話なら、 当たった記号と語を、 原文のまま出た順に重ねず返す。 そうでなければ空。"""
-    return list(dict.fromkeys(STOP_SIGNS.findall(URL.sub(" ", operator_text(prompt)))))
+    text = re.sub(CONDITIONAL_HALT, " ", URL.sub(" ", operator_text(prompt)))
+    return list(dict.fromkeys(re.findall(STOP_SIGNS, text)))
+
+
+def is_holding(words: list[str]) -> bool:
+    """当たった語の中に、 次の操作者の発話まで持ち続ける語が在るか。"""
+    return any(re.fullmatch(HOLDING, word) for word in words)
 
 
 def _unwrapped(words: list[str]) -> list[str]:
@@ -304,7 +312,9 @@ def _chrome_writes(name: str, tool_input: object) -> bool:
 
 
 def _mcp_writes(tool_name: str, tool_input: dict) -> bool:
-    """mcp の道具が書く手か。 ブラウザの道具のほかは、 名前の頭の語が読む語でなければ書く手。"""
+    """mcp の道具が書く手か。 ブラウザの道具と図を見せる道具のほかは、 名前の頭の語が読む語でなければ書く手。"""
+    if tool_name in MCP_SHOWS:
+        return False
     if tool_name.startswith(CHROME):
         return _chrome_writes(tool_name.removeprefix(CHROME), tool_input)
     _, server, name = (tool_name.split("__", 2) + ["", ""])[:3]
@@ -330,12 +340,15 @@ def is_writing_call(tool_name: str, tool_input: dict) -> bool:
     return any(_python_writes(source) for source in _python_sources(command))
 
 
-def refusal(words: list[str]) -> str:
+def refusal(words: list[str], *, is_held: bool) -> str:
     """止める理由の 1 行。 当たった記号と語を原文のまま出し、 読む手は通る事と解き方を言う。"""
     quoted = "」「".join(words)
-    explanation = " 先に分かる説明だけを返す。" if any(CONFUSION.fullmatch(word) for word in words) else ""
-    return (f"操作者の発話に「{quoted}」が在る turn なので、 書く手 (Edit・Write・書く Bash と python・Deck の書き込み・"
+    cause = (f"操作者の発話「{quoted}」の後で、 次の発話がまだ無いので、" if is_held
+             else f"操作者の発話に「{quoted}」が在る turn なので、")
+    release = "操作者の次の発話で解けます。" if is_held else "この turn の終わりで解けます。"
+    explanation = " 先に分かる説明だけを返す。" if any(re.fullmatch(CONFUSED, word) for word in words) else ""
+    return (f"{cause} 書く手 (Edit・Write・書く Bash と python・Deck の書き込み・"
             f"ブラウザで押す打つ操作・外のサービスへの書き込み) を止めています。{explanation}"
             " script の file の中の書き込みは見えないので通りますが、 同じく書く手です。"
             " 読む手と、 別のタブに訊く tabs send は通ります。 送る本文は file に書かず、"
-            " `tabs send <宛先> /dev/stdin <<'EOF'` の後ろに書いて渡します。 この turn の終わりで解けます。")
+            f" `tabs send <宛先> /dev/stdin <<'EOF'` の後ろに書いて渡します。 {release}")

@@ -456,5 +456,12 @@ sandbox_git -C "${T}/log-a" add log.md && sandbox_git -C "${T}/log-a" commit -qm
 check "a log entry the other machine pushed is counted before it is pulled" [ "$(print_nn "${T}/log-b")" = 07 ]
 check "counting the log leaves the work tree as it was" [ ! -e "${T}/log-b/log.md" ]
 
+# --- Deck の行の画面から書いて届いた言葉 ---
+session_file "${HOMEP}/-p/sess-sheet.jsonl" $'Message from another session, relayed by the client (the operator did not type this):\n<agent-message from="Deck" session="operator">\n<operator-said>\n画面から書いた言葉\n</operator-said>\nDeck の行 7 の 1 枚から\n</agent-message>' "2026-11-05T04:00:00Z" "${AGENT}"
+SID=sess-sheet run journal --nn 42 >/dev/null 2>&1
+SHEET_OUT="${AGENT}/journal/${today}/session-42-operator-words.jsonl"
+check "words typed on the Deck row's screen are the operator's, only what is inside <operator-said>" \
+    [ "$(field "${SHEET_OUT}" 0 'r["text"]')" = "画面から書いた言葉" ]
+
 echo "test-extract-operator-words: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

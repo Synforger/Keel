@@ -32,7 +32,7 @@ from pathlib import Path
 TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = TOOL_ROOT
 sys.path.insert(0, os.path.join(TOOL_ROOT, ".tooling", "lib"))
-from nested_checkouts import SCRATCH_DIR, walk_tree  # noqa: E402
+from nested_checkouts import UNTRACKED_DIRS, walk_tree  # noqa: E402
 from tier_paths import holding_tiers, refused_tiers, tier_prefix  # noqa: E402
 
 # 雛形の置き場 (= 階層を立てる時に cp する元。 step 5 の placeholder の真値はここに出る綴り)。 在る時だけ読む
@@ -343,8 +343,8 @@ def check_dead_links(md_list, cache, all_basenames):
                 continue
             if ".tooling/_output/" in ref:
                 continue
-            # 下書き置き場はその機械の checkout にだけ在る (= 歩かないので、 在るかは見られない)
-            if f"{SCRATCH_DIR}/" in ref:
+            # git に載らない置き場はその機械の checkout にだけ在る (= 歩かないので、 在るかは見られない)
+            if any(f"{folder}/" in ref for folder in UNTRACKED_DIRS):
                 continue
             if ref.startswith("~/") or ref.startswith("/"):
                 continue

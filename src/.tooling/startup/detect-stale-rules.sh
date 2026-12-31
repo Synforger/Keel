@@ -38,6 +38,8 @@ TARGETS=$(find . \
   -path "*/plans" -prune -o \
   -path "*/research" -prune -o \
   -path "*/_scratch" -prune -o \
+  -path "*/渡す物" -prune -o \
+  -path "*/もらった物" -prune -o \
   \( \
     -path "./CLAUDE.md" -o \
     -path "./profile/*.md" -o \

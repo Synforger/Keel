@@ -213,6 +213,15 @@ git fetch origin develop
 git fetch --prune origin
 git log
 git log --oneline -5 origin/develop
+git cherry origin/develop topic
+git range-diff origin/develop~2..origin/develop topic~2..topic
+git name-rev HEAD
+git diff-tree -r HEAD
+git check-ignore -v _scratch/a.md
+git check-attr -a README.md
+git count-objects -v
+git verify-commit HEAD
+git show-branch develop topic
 git diff
 git diff HEAD~1 -- file.txt
 git status

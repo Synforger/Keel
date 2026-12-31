@@ -217,12 +217,13 @@
 @ load: | ^load: WARN stop | state
   - load WARN stop -> the machine's memory pressure is over its load line now. Say it in the briefing with the top
     bundles the line names. The Bash hook stops new tests and builds while it lasts, so start reading and writing work
-    first, not a test or a build. A tab named among the top bundles decides now, in this session, whether to stop its
-    bundle, lower its parallel or write why it goes on
+    first, not a test or a build. A tab named among the top bundles acts now, in this session: it lowers the priority of
+    its bundle, then its parallel, and stops it only when neither helped (a stopped test holds up the work it is for)
 
 @ load: | long>
   - load long>Nm -> a heavy bundle of a tab has run longer than the line's age. The tab named on the line (and its
-    parent when it is a child) decides now: stop it, lower its parallel, or write in its memo or Deck row why it goes on.
+    parent when it is a child) acts now: lower its priority, then its parallel, and stop it only when neither helped or
+    it is broken; else write in its memo or Deck row why it goes on. No tab asks another to stop a test over the load.
     A bundle whose tab no longer exists is the machine's AP tab's to settle; kill it only when nothing it holds is lost
 
 @ load: | ^load: UNKNOWN \(the load watch

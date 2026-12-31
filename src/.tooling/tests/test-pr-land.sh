@@ -54,6 +54,8 @@ case "$1 $2" in
         # 検査ごとの秒 (= startedAt を頼まれた時): durations の file をそのまま答える。 無ければ読めない。 検査の数え (n) は進めない
         if [[ "$*" == *startedAt* ]]; then [ -f "${S}/durations" ] && cat "${S}/durations"; exit 0; fi
         n=$(cat "${S}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "${n}" > "${S}/n"
+        # 待つ間に、 走っている台本の file を同じ実体のまま書き換える (= rewrite の file が台本の path を持つ場面だけ)
+        [ -f "${S}/rewrite" ] && yes 'exit 97' | head -n 20000 > "$(cat "${S}/rewrite")"
         line="$(sed -n "${n}p" "${S}/checks")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/checks")"
         echo "${line}" ;;
     # 先頭の commit の走っている run の数: 呼ばれるたびに次の 1 行 (= runs の file が無ければ 0)
@@ -1023,6 +1025,17 @@ rm "${FAKE_GH}/diff"
 out="$(land 7)"; code=$?
 check "fix の PR の差分を読めない時は、 理由の行が無ければ止める (exit ${code}): ${out}" \
     "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"could not read the diff"* ]]; echo $?)"
+
+# --- 検査を待つ間に台本の file が書き換わる (= 別のタブの直し・型の取り込み): 始めた時の中身のまま merge まで終わる ---
+mkdir -p "${WORK}/copy/work"
+cp -R "$(dirname "${LAND}")/../lib" "${WORK}/copy/lib"
+cp "${LAND}" "$(dirname "${LAND}")/merge_full_run.py" "${WORK}/copy/work/"
+scene rewritten yes "${PENDING}" "${PASS}"
+echo "${WORK}/copy/work/pr-land.sh" > "${FAKE_GH}/rewrite"
+out="$(LAND="${WORK}/copy/work/pr-land.sh" land 7)"; code=$?
+check "待つ間に台本の file が書き換わっても、 始めた時の中身で merge まで終わる (exit ${code}): ${out}" \
+    "$([ "$(head -n 1 "${WORK}/copy/work/pr-land.sh")" = "exit 97" ] && [ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] \
+        && [[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
 
 # --- 使い方の誤り ---
 scene usage yes "${PASS}"

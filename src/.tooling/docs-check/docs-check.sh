@@ -25,6 +25,28 @@ fail() { red   "  FAIL: $*"; FAIL=$((FAIL+1)); }
 warn() { yellow "  WARN: $*"; WARN=$((WARN+1)); }
 pass() { PASS=$((PASS+1)); }
 
+# 下の検査を 1 本流し、 見つけた物の行を CHECK_OUT に置く。 途中で落ちた検査は見つけた物が 0 件に見えるので、
+# 終了コードが 2 以上か stderr に行が在れば、 確かめていないと WARN で名指し、 その段を PASS に数えない。
+# 検査の側の故障で締めと commit を止めないために、 FAIL にはしない。 正しく終わる検査は stderr に何も出さない
+CHECK_OUT=$(mktemp)
+CHECK_ERR=$(mktemp)
+SCAN_OUT=$(mktemp)
+trap 'rm -f "$SCAN_OUT" "$CHECK_OUT" "$CHECK_ERR"' EXIT
+CHECK_RAN=1
+run_check() {   # run_check <検査の名前> <命令...>
+  local name="$1" code said
+  shift
+  "$@" > "$CHECK_OUT" 2> "$CHECK_ERR"
+  code=$?
+  CHECK_RAN=1
+  [ "$code" -lt 2 ] && [ ! -s "$CHECK_ERR" ] && return
+  CHECK_RAN=0
+  said="$(sed '/^[[:space:]]*$/d' "$CHECK_ERR" | tail -n 1)"
+  warn "not verified: $name did not run to its end (exit $code${said:+: $said})"
+}
+# 段の終わり: 見つけた物が 0 件で、 検査が最後まで走った時だけ PASS に数える
+pass_if_clean() { [ "$1" -eq 0 ] && [ "$CHECK_RAN" -eq 1 ] && pass; }
+
 # 走査系 5 step (= frontmatter / capacity / 索引整合 / dead link / placeholder) は
 # 同じ .md を何度も開き直し、 対象列挙のために ツリーを何周もしていた。 走査も読み込みも
 # 1 回で足りるので docs-scan.py に集約し、 ここでは結果を受け取るだけにする。
@@ -33,9 +55,8 @@ pass() { PASS=$((PASS+1)); }
 #   CLAUDE.md (= 根本 config、 frontmatter なし設計) / journal (= 履歴、 遡及修正しない)
 #   _template (= 雛形) / drafts (= 作業中ドラフト) / _scratch (= 残す前提の無い一時 file) / 渡す物・もらった物 (= 操作者と渡し合う file)
 # 派生固有除外: .tooling/docs-check/local-excludes.txt (= 1 行 1 path pattern、 base に混入させない)
-SCAN_OUT=$(mktemp)
-trap 'rm -f "$SCAN_OUT"' EXIT
-python3 .tooling/docs-check/docs-scan.py --local-excludes "$ROOT/.tooling/docs-check/local-excludes.txt" > "$SCAN_OUT"
+run_check docs-scan.py python3 .tooling/docs-check/docs-scan.py --local-excludes "$ROOT/.tooling/docs-check/local-excludes.txt"
+cp "$CHECK_OUT" "$SCAN_OUT"
 
 # scan 結果のうち指定 step の行だけを元の loop 順で出す
 emit_step() {
@@ -204,12 +225,13 @@ fi
 #         normal 階層に mode≠normal (= 階層自己完結違反) / project 階層に mode=normal
 echo "[9/20] journal integrity check..."
 j_fail=0
+run_check journal-integrity.py python3 .tooling/docs-check/journal-integrity.py
 while IFS= read -r v; do
   [ -z "$v" ] && continue
   fail "$v"
   j_fail=$((j_fail+1))
-done < <(python3 .tooling/docs-check/journal-integrity.py 2>/dev/null)
-[ "$j_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$j_fail"
 
 # ===== 10. 階層インターフェース =====
 # 段の必須 file / dir 検査 (= 真値 = tiers/_README.md § 階層インターフェース)
@@ -217,6 +239,7 @@ done < <(python3 .tooling/docs-check/journal-integrity.py 2>/dev/null)
 echo "[10/20] hierarchy interface check..."
 h_fail=0
 # 段が何段続いても数える (= 階層の列挙は tier_paths.py が 1 か所で持つ。 `_` 始まりの雛形は数えない)
+run_check tier_paths.py python3 .tooling/lib/tier_paths.py
 while IFS= read -r h_tier; do
   p="${h_tier}/"
   [ -d "$p" ] || continue
@@ -228,8 +251,8 @@ while IFS= read -r h_tier; do
   done
   # vision.md は起動で読む現在地 (= 全階層に揃ったので欠落は FAIL。 新しい階層は雛形の cp で入る)
   [ -f "${p}vision.md" ] || { fail "$p: hierarchy interface missing file → vision.md"; h_fail=1; }
-done < <(python3 .tooling/lib/tier_paths.py)
-[ "$h_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$h_fail"
 
 # ===== 11. ルール台帳の整合 =====
 # rules/registry.jsonl が全 rule section を網羅しているか (= 発火記録の宛先が切れていないか)。
@@ -238,16 +261,18 @@ echo "[11/20] rule registry check..."
 if [ ! -f .tooling/rules/build-rule-registry.py ]; then
   # 台帳 script が無い環境で黙って pass すると、 検査していないのに緑が出る
   warn "rule registry: .tooling/rules/build-rule-registry.py not found (step skipped, not verified)"
+  CHECK_RAN=0
   reg_out="in sync"
 else
-  reg_out=$(python3 .tooling/rules/build-rule-registry.py --check 2>/dev/null)
+  run_check build-rule-registry.py python3 .tooling/rules/build-rule-registry.py --check
+  reg_out=$(cat "$CHECK_OUT")
 fi
 if [ -n "$reg_out" ] && ! printf '%s' "$reg_out" | grep -q "in sync"; then
   while IFS= read -r rl; do
     [ -n "$rl" ] && warn "$rl"
   done <<< "$reg_out"
 else
-  pass
+  pass_if_clean 0
 fi
 
 # ===== 12. ルール参照先の実在 =====
@@ -256,12 +281,13 @@ fi
 # work repo の path / 裸の file 名 / placeholder はこの repo から実在を測れないので対象外
 echo "[12/20] rule reference check..."
 r_fail=0
+run_check check-rule-references.py python3 .tooling/docs-check/check-rule-references.py
 while IFS=$'\t' read -r rfile rref; do
   [ -z "$rfile" ] && continue
   fail "rule reference: $rfile → $rref (not found — fix the path or drop the line)"
   r_fail=$((r_fail+1))
-done < <(python3 .tooling/docs-check/check-rule-references.py 2>/dev/null)
-[ "$r_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$r_fail"
 
 # ===== 13. 発火記録の書き漏らし =====
 # 発火実績は「どのルールを捨てるか」 の唯一の根拠なので、 書かれない session があると
@@ -269,12 +295,13 @@ done < <(python3 .tooling/docs-check/check-rule-references.py 2>/dev/null)
 # その階層が記録を書き始めた日以降で、 締めが発話の行き先を書き始めた日より前だけを見る (= 記録はそこから締めの義務でない)
 echo "[13/20] rule-hits coverage check..."
 m_warn=0
+run_check check-rule-hits.py python3 .tooling/docs-check/check-rule-hits.py
 while IFS= read -r mj; do
   [ -z "$mj" ] && continue
   warn "rule-hits missing: $mj (no session-NN-rule-hits.jsonl beside it)"
   m_warn=$((m_warn+1))
-done < <(python3 .tooling/docs-check/check-rule-hits.py 2>/dev/null)
-[ "$m_warn" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$m_warn"
 
 # ===== 14. vision の形 =====
 # vision は「長期の状態」 を 1 枚で持つ file だが、 実作業が毎日走る階層ほど
@@ -283,12 +310,13 @@ done < <(python3 .tooling/docs-check/check-rule-hits.py 2>/dev/null)
 # 守られなかったので機械で赤くする (= 節名と上限の根拠は script の docstring)。
 echo "[14/20] vision shape check..."
 v_fail=0
+run_check check-vision-shape.py python3 .tooling/docs-check/check-vision-shape.py
 while IFS=$'\t' read -r vfile vmsg; do
   [ -z "$vfile" ] && continue
   fail "$vfile: $vmsg"
   v_fail=$((v_fail+1))
-done < <(python3 .tooling/docs-check/check-vision-shape.py 2>/dev/null)
-[ "$v_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$v_fail"
 
 # ===== 15. ルール主文の肯定形 =====
 # 否定形の指示は「やってはいけないこと」 を先に思い浮かべさせてから打ち消させるので、
@@ -296,12 +324,13 @@ done < <(python3 .tooling/docs-check/check-vision-shape.py 2>/dev/null)
 # 守られたかは見出しと太字の短文を読んで機械が数える (= 補足節と Why 行は対象外)。
 echo "[15/20] rule statement positive form..."
 p_fail=0
+run_check check-positive-form.py python3 .tooling/docs-check/check-positive-form.py
 while IFS=$'\t' read -r pfile pmsg; do
   [ -z "$pfile" ] && continue
   fail "$pfile: $pmsg"
   p_fail=$((p_fail+1))
-done < <(python3 .tooling/docs-check/check-positive-form.py 2>/dev/null)
-[ "$p_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$p_fail"
 
 # ===== 16. 置き場の宣言と約束の表 =====
 # 物とテストは、 足す側の判断に任せると増える一方になる (= 足す理由は毎回在り、 足さない理由と置いてよい
@@ -314,6 +343,7 @@ if [ ! -f .tooling/layout.base.txt ] && [ ! -f .tooling/contracts.base.txt ] && 
   echo "  (not run: this repo declares none of .tooling/layout.base.txt, contracts.base.txt, layout.txt, contracts.txt)"
 else
   d_bad=0
+  run_check check-declarations.py python3 .tooling/docs-check/check-declarations.py
   while IFS= read -r dl; do
     case "$dl" in
       ""|"layout: "*" problems"|"contracts: "*" problems") continue ;;
@@ -321,8 +351,8 @@ else
       "layout: undeclared tiers/"*|"layout: no line for tiers/"*) warn "$dl"; d_bad=1 ;;
       *) fail "$dl"; d_bad=1 ;;
     esac
-  done < <(python3 .tooling/docs-check/check-declarations.py 2>/dev/null)
-  [ "$d_bad" -eq 0 ] && pass
+  done < "$CHECK_OUT"
+  pass_if_clean "$d_bad"
 fi
 
 # ===== 17. 決まりの文の (= …) の言い足し =====
@@ -331,12 +361,13 @@ fi
 # が持ち、残っているかは常時読み込みと skill の本体を読んで機械が数える (code block と `code` の中は対象外)。
 echo "[17/20] equals asides in rule text..."
 e_fail=0
+run_check check-equals-asides.py python3 .tooling/docs-check/check-equals-asides.py
 while IFS=$'\t' read -r efile emsg; do
   [ -z "$efile" ] && continue
   fail "$efile: $emsg"
   e_fail=$((e_fail+1))
-done < <(python3 .tooling/docs-check/check-equals-asides.py 2>/dev/null)
-[ "$e_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$e_fail"
 
 # ===== 18. 全階層の容量 =====
 # commit の検査 (check-static-capacity.sh --commit) は、 git に載らない階層の超過を WARN にして通す
@@ -348,12 +379,13 @@ if [ ! -f .tooling/startup/check-static-capacity.sh ]; then
   warn "tier capacity: .tooling/startup/check-static-capacity.sh not found (step skipped, not verified)"
 else
   c_fail=0
+  run_check check-static-capacity.sh bash .tooling/startup/check-static-capacity.sh
   while IFS= read -r cline; do
     [ -z "$cline" ] && continue
     fail "$cline"
     c_fail=$((c_fail+1))
-  done < <(bash .tooling/startup/check-static-capacity.sh 2>/dev/null | sed -n 's/^  - //p')
-  [ "$c_fail" -eq 0 ] && pass
+  done < <(sed -n 's/^  - //p' "$CHECK_OUT")
+  pass_if_clean "$c_fail"
 fi
 
 # ===== 19. plans/・research/ の直下に並ぶ裸の file =====
@@ -361,12 +393,13 @@ fi
 # 置き場の宣言 (step 16) は直下の *.md を何本でも許すので、 本数はここで数える (= 上限と数え方は script の docstring)。
 echo "[19/20] bare files under plans/ and research/..."
 b_fail=0
+run_check check-bare-files.py python3 .tooling/docs-check/check-bare-files.py
 while IFS=$'\t' read -r bfile bmsg; do
   [ -z "$bfile" ] && continue
   fail "$bfile: $bmsg"
   b_fail=$((b_fail+1))
-done < <(python3 .tooling/docs-check/check-bare-files.py 2>/dev/null)
-[ "$b_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$b_fail"
 
 # ===== 20. 作業単位の表の体・終わり・待つの欄 =====
 # 体の書いていない単位は子の物と読むので、 単位の表に体の欄が無いと、 頭が持つ単位とその理由が読めない。
@@ -374,12 +407,13 @@ done < <(python3 .tooling/docs-check/check-bare-files.py 2>/dev/null)
 # (= 欄の値の真値は `.claude/skills/implementation-plan/SKILL.md`)。 見出しの読み方と数える file は script の docstring。
 echo "[20/20] body, end and wait columns of unit tables under plans/..."
 u_fail=0
+run_check check-unit-body.py python3 .tooling/docs-check/check-unit-body.py
 while IFS=$'\t' read -r ufile umsg; do
   [ -z "$ufile" ] && continue
   fail "$ufile: $umsg"
   u_fail=$((u_fail+1))
-done < <(python3 .tooling/docs-check/check-unit-body.py 2>/dev/null)
-[ "$u_fail" -eq 0 ] && pass
+done < "$CHECK_OUT"
+pass_if_clean "$u_fail"
 
 # ===== サマリ =====
 echo ""

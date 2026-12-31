@@ -99,12 +99,39 @@ docs_check() {
 docs_check
 check "a sound agent exits 0" [ $? -eq 0 ]
 check "a sound agent has no FAIL" grep -qxF "FAIL: 0" "${T}/out"
+check "every check of a sound agent runs to its end" lacks "not verified:"
 check "no line names a failure" lacks "  FAIL: "
 check "a doc inside a nested worktree is not named" lacks "${W}/rules/stray.md"
 check "a journal inside a nested worktree is not named" lacks "${W}/journal/"
 for step in $(seq 1 20); do
     check "step ${step} of 20 runs" has "[${step}/20]"
 done
+
+# --- a check that dies on the way finds nothing: it is named as not verified, and the run stays green -----------
+clean_passes="$(sed -n 's/^PASS: //p' "${T}/out")"
+CALLED="docs-check/docs-scan.py docs-check/journal-integrity.py rules/build-rule-registry.py docs-check/check-rule-references.py
+    docs-check/check-rule-hits.py docs-check/check-vision-shape.py docs-check/check-positive-form.py docs-check/check-declarations.py
+    docs-check/check-equals-asides.py startup/check-static-capacity.sh docs-check/check-bare-files.py docs-check/check-unit-body.py"
+mkdir -p "${T}/whole"
+for called in ${CALLED}; do
+    cp "${R}/.tooling/${called}" "${T}/whole/"
+    case "${called}" in
+        *.sh) printf 'echo "broke here" >&2\nexit 1\n' > "${R}/.tooling/${called}" ;;
+        *) printf 'raise RuntimeError("broke here")\n' > "${R}/.tooling/${called}" ;;
+    esac
+done
+docs_check
+check "checks that died do not turn the run red" [ $? -eq 0 ]
+for called in ${CALLED}; do
+    check "${called} that died is named as not verified, with its last line" \
+        has_line "WARN: not verified: ${called##*/} did not run to its end (exit 1" "broke here"
+    cp "${T}/whole/${called##*/}" "${R}/.tooling/${called}"
+done
+check "a step whose check died is not counted as passed" [ "$(sed -n 's/^PASS: //p' "${T}/out")" -lt "${clean_passes}" ]
+printf 'import sys\nsys.exit(2)\n' > "${R}/.tooling/docs-check/check-bare-files.py"
+docs_check
+check "a check that ends with 2 and says nothing is named too" has "WARN: not verified: check-bare-files.py did not run to its end (exit 2)"
+cp "${T}/whole/check-bare-files.py" "${R}/.tooling/docs-check/check-bare-files.py"
 
 # --- one breakage alone turns the run red --------------------------------------------------------
 vision "${D}/vision.md"

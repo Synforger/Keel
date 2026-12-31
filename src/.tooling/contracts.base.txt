@@ -145,8 +145,9 @@ lib/rule_effect.py                     | tests/test-plan-run.sh             | �
 lib/unit_runs.py                     | tests/test-plan-run.sh             | 単位の始まりと終わりを器の state の 1 file に追記だけで書き、 読む時は全部の行を古い順に返し、 file が無ければ空
 lib/operator_deck.py                  | tests/test-deck-lines.sh           | `tabs deck list --assignee operator` から `operator_deck:` の 1 行 (数と一番古い行の id・訊いたタブ・待った時間) を作り、 命令が無い時は何も返さず、 答えない・読めない時は UNKNOWN を返す
 lib/client_tabs.py                    | tests/test-client-tabs.sh          | client の `tabs` の path を、 PATH を前から見て OS の folder (/usr/bin・/bin・/usr/sbin・/sbin) の外に在る最初の実行できる `tabs` で返し (= macOS の `/usr/bin/tabs` は client の物としない)、 無ければ None を返し、 呼び手が渡す環境変数が在ればその値が指す物をそのまま使う。 命令として打つと path を 1 行出し、 無ければ何も出さずに終了コード 1
+lib/client_tabs.py                    | tests/test-deck-lines.sh           | `tabs … --json` を読めなかった時は、 時間切れ (待った秒)・終了コードと言葉・読めない答えのどれかを理由に返す
 lib/deck_settle.py                    | tests/test-deck-lines.sh           | 持つ行の内訳 (`deck:`) と、 期限を過ぎた行・待ちのまま動いていない行だけ (= 日数の線は client の印が持つ) を期限切れを先に並べた 1 行 (`deck_to_settle:`) にする
-startup/deck_lines.py                 | tests/test-deck-lines.sh           | `tabs deck mine --json` を読んで `deck:` と `deck_to_settle:` の行を、 `operator_deck:` の行と続けて出し、 `tabs` が無い時は何も出さず、 答えない・読めない時は UNKNOWN を出す
+startup/deck_lines.py                 | tests/test-deck-lines.sh           | `tabs deck mine --json` を読んで `deck:` と `deck_to_settle:` の行を、 `operator_deck:` の行と続けて出し、 `tabs` が無い時は何も出さず、 答えない・読めない時は UNKNOWN と理由を出す
 startup/deck_lines.py                 | tests/test-deck-lines.sh           | `--only <行の名前>...` は名指した行だけを出し、 要らない側の `tabs` の問い合わせはしない (= 起動は `operator_deck`、 締めは `deck` と `deck_to_settle`)
 work/find_image.py                   | tests/test-find-image.sh           | 語で公開の画像の検索 (Wikimedia Commons) を 1 回だけ引き、 候補ごとに返事へ置く画像の行と出どころの行 (題・ライセンス・ページ) と所要時間を出し、 候補が無い時は 0 件、 取れない時は理由の 1 行で 1、 引数の誤りは 2 で終わる
 lib/image_hits.py                    | tests/test-find-image.sh           | 応答の候補を検索の順に並べ、 画像でない file を外し、 URL から utm_ の引数だけを外し、 ライセンスの無い候補は「ライセンス不明」とする
@@ -222,6 +223,7 @@ session-end/extract-operator-words.py  | tests/test-extract-operator-words.sh | 
 
 # --- 文書の検査 ---
 docs-check/docs-check.sh               | tests/test-docs-check.sh           | 文書の検査の全段を回し、 FAIL が 1 件でも在れば exit 1。 必須の file と folder の欠けと置き場の宣言は、 どの深さの段 (= git が無視する段の中も) でも見る
+docs-check/docs-check.sh               | tests/test-docs-check.sh           | 呼んだ検査が途中で落ちた時 (= 終了コードが 2 以上か、 stderr に行が在る) は、 その検査を名指した WARN `not verified:` を 1 行出し、 その段を PASS に数えず、 FAIL にはしない
 docs-check/docs-scan.py                | tests/test-docs-scan.sh            | frontmatter・容量・索引・切れた参照・雛形の埋め残し (= 真値は在る雛形の全部) を 1 回の走査で出す。 下の階層の文書は、 上の各段が宣言した repo の file 名を引ける。 道具の cache の folder (印の file CACHEDIR.TAG を持つ folder) の下は歩かない。 親の `.claude/skills/<名前>/SKILL.md` に `owner` が無ければ赤にし、 階層の中の skill は見ない
 docs-check/journal-integrity.py        | tests/test-docs-check.sh           | journal の file 名・frontmatter・階層の違反を出す。 `tiers/` の下の journal はどの深さでも階層の journal として見る
 docs-check/check-rule-references.py    | tests/test-docs-check.sh           | ルールが指す repo 内の path が無ければ 1 行ずつ出す。 どの深さの段も対象にし、 `tiers/` で始まる綴りは repo 内の path として測る
@@ -366,6 +368,7 @@ distribute/guard-update.sh             | tests/test-guard-update.sh         | �
 
 # --- 作業中に手で呼ぶ ---
 work/pr-land.sh                        | tests/test-pr-land.sh              | 検査が通るまで merge せず、 検査を待った先頭だけを merge し、 merge されるまで tag を打たない
+work/pr-land.sh                        | tests/test-pr-land.sh              | 検査を待つ間に台本の file が同じ実体のまま書き換わっても、 始めた時の中身で merge まで終わる
 work/pr-land.sh                        | tests/test-pr-land-checks.sh       | 検査を読めない token では「検査なし」 として待たずに、 理由つきで止まる
 work/pr-land.sh                        | tests/test-pr-land-checks.sh       | 既定の間隔では、 検査か run を 1 時間待っても gh を呼ぶのは 300 回以下で、 最初の 3 分は 5 秒以下の間隔で見る。 gh が検査を読めなかった時 (= API の上限など) は「検査なし」 と読まず、 読めなかったと言って訊き直し、 上限まで読めなければそう言って止まる
 work/pr-land.sh                        | tests/test-pr-land.sh              | 載っているのが飛ばした検査だけの間は、 走る検査がまだ登録されていないと読んで待ち、 上限までそのままなら merge せずに止まる。 先頭の run の読みが落ちた回は「走っている物は無い」 と読まない。 merge の後の run が打ち切られただけの時は「通らなかった」 と言わず、 読めない時は「run が来ない」 と言わない

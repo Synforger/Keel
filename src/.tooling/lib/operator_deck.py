@@ -6,11 +6,9 @@
 (= 進みの木の頭に出す)。 試験は tests/test-deck-lines.sh と tests/test-plan-run.sh。
 """
 
-import json
-import subprocess
 from datetime import datetime, timezone
 
-from client_tabs import client_tabs
+from client_tabs import client_tabs, tabs_items
 
 LINE_HEAD = "operator_deck:"
 TIMEOUT_SECONDS = 15
@@ -22,13 +20,9 @@ def operator_line() -> str | None:
     tabs = client_tabs("OPERATOR_DECK_TABS")
     if tabs is None:
         return None
-    try:
-        done = subprocess.run([tabs, *LIST_WORDS], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False)
-        rows = json.loads(done.stdout)["items"]
-    except (OSError, subprocess.TimeoutExpired):
-        return f"{LINE_HEAD} UNKNOWN (no answer from tabs)"
-    except (ValueError, KeyError, TypeError):
-        return f"{LINE_HEAD} UNKNOWN (not read: {(done.stderr or done.stdout).strip()[:80]})"
+    rows, why = tabs_items(tabs, LIST_WORDS, timeout_s=TIMEOUT_SECONDS)
+    if why is not None:
+        return f"{LINE_HEAD} UNKNOWN ({why})"
     return operator_deck_line(rows, datetime.now(timezone.utc))
 
 

@@ -50,9 +50,21 @@ check "操作者が担当の行が無ければ 0" grep -qx 'operator_deck: 0' <<
 
 tabs_answers 'not json' 'not json'
 out="$(run)"
-check "読めない答えの持つ行は UNKNOWN" grep -qx 'deck: UNKNOWN' <<< "${out}"
-check "読めない答えの片付ける行は UNKNOWN" grep -qx 'deck_to_settle: UNKNOWN' <<< "${out}"
-check "読めない答えの 操作者の行は UNKNOWN と理由" grep -q '^operator_deck: UNKNOWN (not read: ' <<< "${out}"
+check "読めない答えの持つ行は UNKNOWN と理由" grep -qx 'deck: UNKNOWN (not read: not json)' <<< "${out}"
+check "読めない答えの片付ける行は UNKNOWN と理由" grep -qx 'deck_to_settle: UNKNOWN (not read: not json)' <<< "${out}"
+check "読めない答えの 操作者の行は UNKNOWN と理由" grep -qx 'operator_deck: UNKNOWN (not read: not json)' <<< "${out}"
+
+printf '#!/bin/bash\necho "backend is not there" >&2\nexit 3\n' > "${WORK}/tabs"
+out="$(run)"
+for head in deck deck_to_settle operator_deck; do
+    check "落ちた命令の ${head} は終了コードと言葉を出す" grep -qx "${head}: UNKNOWN (tabs ended with 3: backend is not there)" <<< "${out}"
+done
+printf '#!/bin/bash\nexec sleep 20\n' > "${WORK}/tabs"
+out="$(cd "$(dirname "${ENTRY}")/../lib" && python3 -c '
+import sys
+from client_tabs import tabs_items
+print(tabs_items(sys.argv[1], ["deck", "mine"], timeout_s=0.5))' "${WORK}/tabs")"
+check "上限までに答えない時は、 待った秒を理由に言う" grep -qxF "([], 'no answer from tabs in 0.5 s')" <<< "${out}"
 
 tabs_answers "${MINE}" "${OPERATOR}"
 out="$(DECK_TABS="${WORK}/tabs" OPERATOR_DECK_TABS="${WORK}/tabs" python3 "${ENTRY}" --only operator_deck)"

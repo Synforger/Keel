@@ -68,6 +68,14 @@ case "$1 $2" in
         echo "${line}" ;;
     # 先頭の commit の走っている run の数: 呼ばれるたびに次の 1 行 (= runs の file が無ければ 0)
     "run list")
+        # 先頭の run の中身 (= status・conclusion・event): 呼ばれるたびに head-runs の次の 1 行 (= JSON) へ、 頼まれた式を当てる。 file が無ければ空
+        if [[ "$*" == *"--json status,conclusion,event "* ]]; then
+            [ -f "${S}/head-runs" ] || exit 0
+            h=$(cat "${S}/hn" 2>/dev/null || echo 0); h=$((h + 1)); echo "${h}" > "${S}/hn"
+            line="$(sed -n "${h}p" "${S}/head-runs")"; [ -n "${line}" ] || line="$(tail -n 1 "${S}/head-runs")"
+            [ "${line}" = unread ] && { echo "HTTP 403: API rate limit exceeded" >&2; exit 1; }
+            printf '%s' "${line}" | jq -r "${!#}"; exit 0
+        fi
         # merge の commit の run の今の姿 (= pass・fail・pending・none): 呼ばれるたびに merge-runs の次の 1 行。 file が無ければ何も答えない
         if [[ "$*" == *"--commit ${MERGE}"* ]]; then
             [ -f "${S}/merge-runs" ] || exit 0
@@ -217,6 +225,48 @@ scene skipped-only yes "${SKIPPED}"
 out="$(TIMEOUT=2 land 7)"; code=$?
 check "飛ばした検査だけのまま上限に達したら merge せず、 そう言う (exit ${code}): ${out}" \
     "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"only skipped checks were reported on #7"* ]]; echo $?)"
+
+# --- private の repo で、 workflow が自分を飛ばす: 走る検査は来ないので、 通ったとは言わずに merge する ---
+run_of() { printf '{"status":"%s","conclusion":"%s","event":"%s"}' "$1" "$2" "$3"; }
+PUSH_SKIPPED="$(run_of completed skipped push)"; PULL_SKIPPED="$(run_of completed skipped pull_request)"
+scene private-skipped yes "${SKIPPED}"
+echo PRIVATE > "${FAKE_GH}/visibility"; echo "[${PULL_SKIPPED},${PUSH_SKIPPED}]" > "${FAKE_GH}/head-runs"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "private の repo で run が全部飛ばされて終わっていれば、 走った検査は無いと言って merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [[ "${out}" == *"#7 no check ran: this private repo skips every workflow run"* ]] && [[ "${out}" != *"checks passed"* ]]; echo $?)"
+scene public-skipped yes "${SKIPPED}"
+echo "[${PULL_SKIPPED},${PUSH_SKIPPED}]" > "${FAKE_GH}/head-runs"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "公開の repo は、 run が全部飛ばされて終わっていても merge しない (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ] && [[ "${out}" == *"only skipped checks were reported on #7"* ]]; echo $?)"
+# push の側の run だけが先に飛ばされて終わり、 PR の側の run は後から載る
+scene private-push-first yes "${SKIPPED}" "${SKIPPED}" "${SKIPPED}" "${PASS}"
+echo PRIVATE > "${FAKE_GH}/visibility"
+printf '%s\n' "[${PUSH_SKIPPED}]" "[${PUSH_SKIPPED}]" "[$(run_of in_progress "" pull_request),${PUSH_SKIPPED}]" > "${FAKE_GH}/head-runs"
+out="$(land 7)"; code=$?
+check "private の repo でも、 PR の側の run が載るまでは待ち、 通ってから merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(before_merge | grep -c '^pr checks')" = 4 ] && [[ "${out}" == *"checks passed"* ]] && [[ "${out}" != *"no check ran"* ]]; echo $?)"
+# 1 回目の見では全部飛ばされていて、 直後に別の workflow の run が載る
+scene private-late-workflow yes "${SKIPPED}" "${SKIPPED}" "${PASS}"
+echo PRIVATE > "${FAKE_GH}/visibility"
+printf '%s\n' "[${PULL_SKIPPED}]" "[$(run_of queued "" pull_request),${PULL_SKIPPED}]" > "${FAKE_GH}/head-runs"
+out="$(land 7)"; code=$?
+check "private の repo で、 全部飛ばされたと 1 回読んだ直後に別の run が載れば、 それを待つ (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(before_merge | grep -c '^pr checks')" = 3 ] && [[ "${out}" != *"no check ran"* ]]; echo $?)"
+scene private-run-failed yes "${SKIPPED}"
+echo PRIVATE > "${FAKE_GH}/visibility"; echo "[$(run_of completed startup_failure pull_request),${PUSH_SKIPPED}]" > "${FAKE_GH}/head-runs"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "private の repo で、 検査を載せずに落ちた run が在れば merge しない (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ]; echo $?)"
+scene private-runs-unread yes "${SKIPPED}"
+echo PRIVATE > "${FAKE_GH}/visibility"; echo unread > "${FAKE_GH}/head-runs"
+out="$(TIMEOUT=2 land 7)"; code=$?
+check "private の repo で run を読めない間は、 全部飛ばされたと読まない (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [ "$(merged)" = 0 ]; echo $?)"
+# push の側だけの workflow: PR の側の run は来ないので、 60 秒待ってから読む (= 見るたびに 1 秒と数える)
+scene private-push-only yes "${SKIPPED}"
+echo PRIVATE > "${FAKE_GH}/visibility"; echo "[${PUSH_SKIPPED}]" > "${FAKE_GH}/head-runs"
+out="$(TIMEOUT=70 land 7)"; code=$?
+check "private の repo で push の側の run しか来なければ、 60 秒ぶん待ってから merge する (exit ${code}): ${out}" \
+    "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(before_merge | grep -c '^pr checks')" -ge 60 ] && [[ "${out}" == *"no check ran"* ]]; echo $?)"
 
 # --- 検査がまだ登録されていない → 走っている → 通った: 通ってから 1 回だけ merge する ---
 # (= workflow は workflow_dispatch だけの 1 本と本文を読めない 1 本。 読めない本文は検査を作ると数え、 公開の repo でも止めずに待つ)

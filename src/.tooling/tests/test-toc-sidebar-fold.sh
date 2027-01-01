@@ -8,6 +8,9 @@
 #   3. a branch the reader opens stays open on the next load (localStorage)
 #   4. the newest NEW_PAGE_COUNT dated pages are listed above the tree
 # and the same 1 and 2 again for a tier with no _toc.json, where the sidebar reads the tab's top page instead.
+# Then the design page: a tier without pages/design/index.html shows nothing of it; once the file is there, a tab page
+# and the tier's top get the row that leads to it (the top also a link after its h1), and the design page and a page
+# under design/detail/ have that row as their current page, without being shown as a tab.
 # Skipped, saying so, when no Chrome is installed.
 #
 #   bash .tooling/tests/test-toc-sidebar-fold.sh   (called by the template's `task ci`)
@@ -62,6 +65,7 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
 (function () {
   var TRIES = 60;
   var WAIT_MS = 100;
+  var SETTLE_MS = 500;
   function collect() {
     var nav = document.querySelector(".tsb-left");
     var branches = [].map.call(nav.querySelectorAll(".tsb-branch"), function (node) {
@@ -73,7 +77,18 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
     });
     var fresh = nav.querySelector(".tsb-new");
     var firstBranch = nav.querySelector(".tsb-branch");
+    var design = nav.querySelector(".tsb-design > ol > li > a");
+    var entry = document.querySelector("main h1 + .tsb-design-entry a");
+    var crumbs = document.querySelector(".tsb-crumbs");
     return {
+      design: design ? { label: design.textContent, href: design.getAttribute("href").replace(/^.*\/pages\//, ""),
+                         top: nav.firstElementChild === design.closest(".tsb-design"),
+                         here: design.classList.contains("tsb-here"),
+                         sections: design.parentNode.querySelectorAll(".tsb-local a").length } : null,
+      entry: entry ? entry.getAttribute("href").replace(/^.*\/pages\//, "") : null,
+      crumbs: crumbs ? crumbs.textContent : "",
+      pager: !!document.querySelector(".tsb-pager"),
+      sectionLists: nav.querySelectorAll(".tsb-local").length,
       branches: branches,
       fresh: fresh ? [].map.call(fresh.querySelectorAll("a"), function (a) { return a.firstChild.textContent.trim(); }) : [],
       freshBeforeTree: !!(fresh && firstBranch && (fresh.compareDocumentPosition(firstBranch) & Node.DOCUMENT_POSITION_FOLLOWING))
@@ -101,7 +116,8 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
     if (!document.querySelector(".tsb-left")) { write({ error: "no sidebar" }); return; }
     var click = /click=(.+)/.exec(decodeURIComponent(location.hash));
     if (click) { clickBranch(click[1]); }
-    write(collect());
+    // the design row comes from a request of its own, which may end after the tree is built
+    setTimeout(function () { write(collect()); }, SETTLE_MS);
   }, WAIT_MS);
 })();
 JS
@@ -112,8 +128,9 @@ page() {
     mkdir -p "$(dirname "${path}")"
     local depth
     depth="$(printf '%s' "$1" | awk -F/ '{print NF - 1}')"
-    for _ in $(seq 1 "${depth}"); do up="${up}../"; done
-    printf '<html><head><title>%s</title></head><body>\n<main><h1>%s</h1>%s</main>\n<script src="%s_common/toc-sidebar.js" defer></script>\n<script src="%s_common/probe.js" defer></script>\n</body></html>\n' \
+    # not seq: BSD seq counts down for `seq 1 0`, which would break the path of a page at the top
+    for ((i = 0; i < depth; i++)); do up="${up}../"; done
+    printf '<html><head><meta charset="utf-8"><title>%s</title></head><body>\n<main><h1>%s</h1>%s</main>\n<script src="%s_common/toc-sidebar.js" defer></script>\n<script src="%s_common/probe.js" defer></script>\n</body></html>\n' \
         "$2" "$2" "${3:-}" "${up}" "${up}" > "${path}"
 }
 
@@ -186,12 +203,39 @@ check "only the branches that hold the current page start open" \
 check "the other tab and the other folders start folded" "['verify', 'Tab B', 'other']" "$(folded_names "${T}/first.json")"
 check "the newest three dated pages are listed, newest first" "['Verify D', 'Verify C', 'Model B']" "$(value "${T}/first.json" 'd["fresh"]')"
 check "the new pages come above the tree" "True" "$(value "${T}/first.json" 'd["freshBeforeTree"]')"
+check "a tier without a design page shows no row for it" "(None, None)" "$(value "${T}/first.json" '(d["design"], d["entry"])')"
 
 # --- 3: open a folded branch, then load again in the same profile --------------------------------
 probe a ses_tab/model/a.html '#click=verify' > "${T}/clicked.json"
 check "a click opens a folded branch" "True" "$(value "${T}/clicked.json" '"verify" in [b["name"] for b in d["branches"] if b["expanded"] == "true"]')"
 probe a ses_tab/model/a.html > "${T}/again.json"
 check "a branch the reader opened stays open on the next load" "['Fixture tier', 'Tab A', 'model', 'verify']" "$(open_names "${T}/again.json")"
+
+# --- the design page: the tier gets pages/design/ ------------------------------------------------
+page design/index.html "Design map" '<h2>Boxes</h2><h2>Flows</h2><a href="detail/box.html">box</a>'
+page design/detail/box.html "One box" '<h2>Inside</h2>'
+tree='["Fixture tier", "Tab A", "model", "verify", "Tab B", "other"]'
+names() { value "$1" 'str([b["name"] for b in d["branches"]]).replace(chr(39), chr(34))'; }
+row() { value "$1" '" ".join(str(d["design"][k]) for k in ("label", "href", "top", "here", "sections"))'; }
+
+probe d ses_tab/model/a.html > "${T}/tab.json"
+check "a tab page gets the design row at the very top, above the new pages" "設計図 design/index.html True False 0" "$(row "${T}/tab.json")"
+check "a tab page gets no link in its body" "None" "$(value "${T}/tab.json" 'd["entry"]')"
+check "the tree does not list the design folder" "${tree}" "$(names "${T}/tab.json")"
+
+probe e index.html > "${T}/tier.json"
+check "the tier's top gets the row" "設計図 design/index.html True False 0" "$(row "${T}/tier.json")"
+check "the tier's top gets the same link after its h1" "design/index.html" "$(value "${T}/tier.json" 'd["entry"]')"
+
+probe f design/index.html > "${T}/design.json"
+check "on the design page the row is the current page and holds its sections" "設計図 design/index.html True True 2" "$(row "${T}/design.json")"
+check "the design page has the tree of the tier, with no design tab" "${tree}" "$(names "${T}/design.json")"
+check "the design page has its sections once, and no new pages, pager or crumbs" "(1, [], False, '')" \
+    "$(value "${T}/design.json" '(d["sectionLists"], d["fresh"], d["pager"], d["crumbs"])')"
+
+probe g design/detail/box.html > "${T}/detail.json"
+check "on a page under design/detail/ the row is the current page" "設計図 design/index.html True True 1" "$(row "${T}/detail.json")"
+check "a page under design/detail/ says where it is" "Fixture tier›設計図›One box" "$(value "${T}/detail.json" 'd["crumbs"]')"
 
 # --- the same 1 and 2 for a tier whose _toc.json is missing --------------------------------------
 rm "${PAGES}/_toc.json"

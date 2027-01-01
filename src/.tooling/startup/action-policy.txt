@@ -168,6 +168,15 @@
     with 'unresolved.py route unchecked_repos <Deck row id>'. Repos of areas this tab does not read are counted only:
     this tab binds the line to the Deck row of the tab that reads them, or to normal's when it cannot tell which
 
+@ loft_pages: | FAILED|要確認
+  - loft_pages FAILED -> the design pages of the tiers named under the line (or all of them, when the line itself gives the
+    reason) could not be made from today's code, so they show an older state. Mend that tier's pages/design/design.json,
+    or hand the reason to the tab that owns the design tool (<platform root>/tools/Loft)
+  - loft_pages 要確認 <tier> <n> -> the code behind n boxes of that tier's design page changed after their words were
+    checked. The tier named reads only those boxes (`loft build <tier>/pages/design` lists them), mends their words in
+    design.json or passes them with `--ok <box id>` (steps: docs/make.md of the tool). The owner of this line hands
+    it to the tier in a Deck task
+
 @ peer( | DOWN|WAITING|UNKNOWN
   - peer(<name>) DOWN / WAITING -> the other machine has not answered the client's patrol (DOWN: 30 minutes or
     more): say it in the briefing with how long and how many messages wait; the operator wakes that machine

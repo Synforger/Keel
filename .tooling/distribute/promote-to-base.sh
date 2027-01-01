@@ -22,7 +22,7 @@ set -euo pipefail
 # Environment:
 #   BASE_REPO_URL  : base repo の git URL (default: 下記)
 #   BASE_REPO_PATH : ローカル base path (= clone をスキップ、 開発時用)
-#   BASE_CLONE     : 手元の base の clone (default: <AGENT_PLATFORM_ROOT>/tools/agent-template)。 在れば、 そこから
+#   BASE_CLONE     : 手元の base の clone (default: <AGENT_PLATFORM_ROOT>/tools/Keel)。 在れば、 そこから
 #                    <clone>.worktrees/<feature branch> を切って上げる
 #   BASE_BRANCH    : base branch (default: develop。 feature branch はここから切り、 PR もここへ向ける)
 #   FEATURE_BRANCH : 上げる feature branch 名 (default: feature/promote-<timestamp>)
@@ -110,7 +110,7 @@ TS="$(git -C "$AGENT_DIR" rev-parse --short HEAD 2>/dev/null || echo init)"
 FEATURE_BRANCH="${FEATURE_BRANCH:-feature/promote-$TS}"
 
 # base を確保 (= MODE は path / worktree / clone)
-BASE_CLONE="${BASE_CLONE:-${AGENT_PLATFORM_ROOT:+$AGENT_PLATFORM_ROOT/tools/agent-template}}"
+BASE_CLONE="${BASE_CLONE:-${AGENT_PLATFORM_ROOT:+$AGENT_PLATFORM_ROOT/tools/Keel}}"
 MODE=clone
 MADE_WORKTREE=0
 if [ -n "${BASE_REPO_PATH:-}" ]; then

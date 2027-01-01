@@ -125,23 +125,23 @@ check "宣言を持たない base へは派生が列挙しない path を書き�
     [ "$(git -C "${BASE}" show feature/test:src/.tooling/lib/helper.sh 2>/dev/null)" = "helper v1" ]
 
 # --- 手元の base の clone から worktree を切って上げる ------------------------------------
-# origin (= bare) と、 器の tools/agent-template に当たる clone を組む。 名前は clone に当てる
+# origin (= bare) と、 器の tools/Keel に当たる clone を組む。 名前は clone に当てる
 # (= 器では ~/.gitconfig の includeIf が tools/ の下にだけ当てる物の代わり)
 setup_clone() {
     setup
     rm -rf "${T}/origin.git" "${T}/tools"
     git clone -q --bare "${BASE}" "${T}/origin.git"
     mkdir -p "${T}/tools"
-    git clone -q -b develop "${T}/origin.git" "${T}/tools/agent-template"
-    git -C "${T}/tools/agent-template" config user.name "tool account"
-    git -C "${T}/tools/agent-template" config user.email noreply@github.com
+    git clone -q -b develop "${T}/origin.git" "${T}/tools/Keel"
+    git -C "${T}/tools/Keel" config user.name "tool account"
+    git -C "${T}/tools/Keel" config user.email noreply@github.com
     printf '%s\n' "# exceptions only" > "${AGENT}/.synced-paths.txt"
 }
-WT="${T}/tools/agent-template.worktrees/feature/test"
+WT="${T}/tools/Keel.worktrees/feature/test"
 no_branch() { ! git -C "$1" show-ref --verify -q "refs/heads/$2"; }
 # commit する試験は BASE_CLONE で clone を指す (= AGENT_PLATFORM_ROOT を作り物の根にすると、 commit の時に番人が
-# その根で自分の設定を探す)。 既定 (= <AGENT_PLATFORM_ROOT>/tools/agent-template) は commit しない試験で見る
-promote_clone() { BASE_CLONE="${T}/tools/agent-template" FEATURE_BRANCH=feature/test bash "${AGENT}/.tooling/distribute/promote-to-base.sh" "$@" > "${T}/out" 2>&1; }
+# その根で自分の設定を探す)。 既定 (= <AGENT_PLATFORM_ROOT>/tools/Keel) は commit しない試験で見る
+promote_clone() { BASE_CLONE="${T}/tools/Keel" FEATURE_BRANCH=feature/test bash "${AGENT}/.tooling/distribute/promote-to-base.sh" "$@" > "${T}/out" 2>&1; }
 promote_by_root() { AGENT_PLATFORM_ROOT="${T}" FEATURE_BRANCH=feature/test bash "${AGENT}/.tooling/distribute/promote-to-base.sh" "$@" > "${T}/out" 2>&1; }
 
 setup_clone
@@ -172,9 +172,9 @@ cp "${BASE}/src/.tooling/startup/status.sh" "${AGENT}/.tooling/startup/status.sh
 cp "${BASE}/src/.tooling/lib/helper.sh" "${AGENT}/.tooling/lib/helper.sh"
 promote_by_root "chore: promote"
 check "変更が無い時も通る" [ $? -eq 0 ]
-check "BASE_CLONE が無ければ <AGENT_PLATFORM_ROOT>/tools/agent-template から切る" grep -qF "base worktree from ${T}/tools/agent-template " "${T}/out"
+check "BASE_CLONE が無ければ <AGENT_PLATFORM_ROOT>/tools/Keel から切る" grep -qF "base worktree from ${T}/tools/Keel " "${T}/out"
 check "変更が無い時は切った worktree を消す" [ ! -d "${WT}" ]
-check "変更が無い時は切った branch を消す" no_branch "${T}/tools/agent-template" feature/test
+check "変更が無い時は切った branch を消す" no_branch "${T}/tools/Keel" feature/test
 
 # BASE_REPO_PATH は手元の clone より先に効く (= 開発時の口)
 setup_clone

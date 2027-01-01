@@ -63,10 +63,10 @@ case "${1:-}" in
         ;;
 esac
 
-# 既定の口は、 器の base の clone (<AGENT_PLATFORM_ROOT>/tools/agent-template) の origin と同じにする
+# 既定の口は、 器の base の clone (<AGENT_PLATFORM_ROOT>/tools/Keel) の origin と同じにする
 # (= 機械ごとに使える鍵の口が違い、 その clone は 10 分ごとの更新がいつも取りに行けている。 ここに書いた口の鍵が
 #  passphrase つきだと、 再起動の後の画面の無い shell から開けずに clone が断られる)
-PLATFORM_BASE_CLONE="${AGENT_PLATFORM_ROOT:-$HOME/agent-platform}/tools/agent-template"
+PLATFORM_BASE_CLONE="${AGENT_PLATFORM_ROOT:-$HOME/agent-platform}/tools/Keel"
 PLATFORM_BASE_URL="$(git -C "$PLATFORM_BASE_CLONE" remote get-url origin 2>/dev/null || true)"
 DEFAULT_BASE_URL="${BASE_REPO_URL:-${PLATFORM_BASE_URL:-git@github.com:Synforger/Keel.git}}"
 BASE_BRANCH="${BASE_BRANCH:-develop}"

@@ -6,7 +6,7 @@ runs its sync, so a fix to the template stays out of it until then, and nothing 
 
 The clones looked at are those of the platform's repo list (`<root>/manifest/repos.toml` with the machine's own
 `<root>/config/platform/repos.toml` laid over it by name, as `platform` reads them) that hold a lock. Each lock is
-compared with `develop` of the machine's clone of the repo template (`<root>/tools/personal-template`); nothing is
+compared with `develop` of the machine's clone of the repo template (`<root>/tools/Cubit`); nothing is
 fetched. A file the sync writes for the repository (the choices written into ci.yml) is locked as written: it
 counts as current while the template's file is the same as at the commit the lock names (`# template: <commit>`). The root is AGENT_PLATFORM_ROOT (else ~/agent-platform). The lines:
 
@@ -34,7 +34,7 @@ from template_lag_verdict import FileState, left_out_paths, lock_commit, parse_l
 
 # The product's list first: a later entry of the same name lays its keys over it.
 REPO_LISTS = ("manifest/repos.toml", "config/platform/repos.toml")
-TEMPLATE_CLONE = "tools/personal-template"
+TEMPLATE_CLONE = "tools/Cubit"
 TEMPLATE_REF = "refs/heads/develop"
 # The folder of the repo template whose files a derived repository holds at its own root.
 TEMPLATE_CONTENT = "_core/"

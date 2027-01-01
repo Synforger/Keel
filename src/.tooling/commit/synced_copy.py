@@ -4,7 +4,7 @@
 取り込みが写した file は、 型の CI が試験を通した版そのものなので、 commit の門で流し直す理由が無い。 判定は
 `is_template_copy` の 1 か所: stage した `.tooling` の path が全部、 型の `src/<path>` の版と mode も中身 (= blob) も同じで、
 消す変更が 1 本も無い時だけ真。 1 本でも違えば偽 (= 今まで通り約束の表から選んで流す)。
-版は派生の `.synced-paths.txt` の `# synced from base: <sha>` の行。 型の clone (`<器の根>/tools/agent-template`) が無い・その版を持たない・
+版は派生の `.synced-paths.txt` の `# synced from base: <sha>` の行。 型の clone (`<器の根>/tools/Keel`) が無い・その版を持たない・
 git が読めない時も偽 (= 流す側に倒す)。 型の clone には blob を取りに行かない (= 木の名前と blob の id だけを読む)。
 判定と読み書きを 1 本に置くのは、 呼び手が 1 つの短い入口だから (= 判定は `is_template_copy` だけで試せる)。
 試験 = tests/test-derived-pre-commit.sh
@@ -23,7 +23,7 @@ SYNCED_PATHS_FILE = ".synced-paths.txt"
 RECORD = re.compile(r"^# synced from base: ([0-9a-f]{40})$", re.MULTILINE)
 #: 型の repo の中で、 派生へ降ろす物が入っている folder
 TEMPLATE_PAYLOAD = "src/"
-TEMPLATE_CLONE = Path("tools") / "agent-template"
+TEMPLATE_CLONE = Path("tools") / "Keel"
 GIT_TIMEOUT_SECONDS = 20
 
 

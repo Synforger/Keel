@@ -228,11 +228,12 @@ check "検査がまだ無い時に workflow を 1 回だけ数え、 本文を�
 check "merge の前に検査を 4 回見ている" "$([ "$(before_merge | grep -c '^pr checks')" = 4 ] && [ "$(grep -m1 -E "${MERGE_CALL}" "${FAKE_GH}/calls")" = "api -X PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=squash -f sha=${OLD}" ]; echo $?)"
 check "着地した PR と commit を言う" "$([[ "${out}" == *"#7 merged into main (${MERGE:0:7})"* ]]; echo $?)"
 landed="$(tail -n 1 "${RECORDS}/pr-land.jsonl" 2>/dev/null)"
-check "merge したら待った秒と先頭から merge までの秒と打った階層を 1 行書く: ${landed}" "$(python3 -c '
-import json, sys
+check "merge したら待った秒と緑を読んだ時刻と先頭から merge までの秒と打った階層を 1 行書く: ${landed}" "$(python3 -c '
+import json, re, sys
 r = json.loads(sys.argv[1])
 want = {"merge_commit": sys.argv[2], "pr": 7, "push_to_merge_sec": 600, "repo": "o/r", "tier": "tiers/P0", "ts": "2026-12-07T05:10:00Z"}
-sys.exit(0 if isinstance(r.pop("checks_wait_sec"), int) and r == want else 1)' "${landed}" "${MERGE}" 2>/dev/null; echo $?)"
+passed = re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", r.pop("passed_at", ""))
+sys.exit(0 if passed and isinstance(r.pop("checks_wait_sec"), int) and r == want else 1)' "${landed}" "${MERGE}" 2>/dev/null; echo $?)"
 check "public の repo では全部の試験を起動しない" "$([ ! -f "${FAKE_TASK_LOG}" ] && [[ "${out}" != *"full test run"* ]]; echo $?)"
 check "gh の操作を別の repo へ向けない (= repo を名指さなければ GH_REPO は空)" "$([ ! -f "${FAKE_GH}/repos" ]; echo $?)"
 
@@ -345,6 +346,7 @@ scene private-none yes '[]'
 echo PRIVATE > "${FAKE_GH}/visibility"; echo 0 > "${FAKE_GH}/workflows"
 out="$(TIMEOUT=2 land 7)"; code=$?
 check "workflow の無い private の repo は待たずに merge する (exit ${code}): ${out}" "$([ "${code}" -eq 0 ] && [ "$(merged)" = 1 ] && [ "$(grep -c '^pr checks' "${FAKE_GH}/calls")" = 0 ] && [[ "${out}" == *"private repo with no workflow"* ]] && [[ "${out}" == *"its check is the task ci run before the merge"* ]]; echo $?)"
+check "検査を待たない merge の記録には緑を読んだ時刻を書かない" "$(tail -n 1 "${RECORDS}/pr-land.jsonl" | python3 -c 'import json, sys; sys.exit("passed_at" in json.load(sys.stdin))'; echo $?)"
 sleep 1
 check "private の repo でも merge の記録は書き、 全部の試験は起こさない (記録は ${RECORDS}): ${out}" "$([[ "${out}" != *"full test run"* ]] && [ ! -f "${FAKE_TASK_LOG}" ] && [ ! -e "${RECORDS}/merge-runs.jsonl" ] && [ "$(tail -n 1 "${RECORDS}/pr-land.jsonl" | python3 -c 'import json, sys; print(json.load(sys.stdin)["merge_commit"])')" = "${MERGE}" ]; echo $?)"
 mv "${RECORDS}" "${WORK}/records.kept"; : > "${WORK}/platform/state/ci-runs"

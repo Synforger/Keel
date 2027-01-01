@@ -62,7 +62,7 @@
 #      (c) 元の branch が remote に残っていれば消す (= `gh pr merge --delete-branch` は、 その branch が別の
 #      作業場所で開かれている時や repo の設定によって、 何も言わずに残すことがある)。 origin に訊けない時と消せない時は
 #      `pr-land: could not ...` の 1 行を言って先へ進む
-#      (d) merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・PR の先頭の commit から merge までの秒・merge を打った階層) を
+#      (d) merge が済んだら、 器の state/ci-runs/pr-land.jsonl に 1 行 (= 検査を待った秒・緑を読んだ時刻・PR の先頭の commit から merge までの秒・merge を打った階層) を
 #      書く (= merge_full_run.py after-merge。 書くだけで、 全部の試験は起こさない。 書けない時も merge は止めずに stderr に 1 行)。
 #      全部の試験は、 区切り・版を出す前・洗い出しが要る時・長く回していない時に、 タブが `merge_full_run.py run` を手で打つ
 #      (e) merge の commit の木が PR の先頭の commit の木と違う時 (= base が進んでいて、 取り込みは merge の commit の
@@ -331,6 +331,7 @@ fi
 waited=0
 wait_started="$(now_sec)"
 checks_wait_sec=""
+passed_at=""     # 緑を読んだ時刻 (= 緑から merge までの秒を、 見つけるまでと頼んでからに分けるため。 検査を待たない merge では空)
 elapsed_sec() { echo $(($(now_sec) - wait_started)); }
 skipped_only=""
 unread_said=""
@@ -379,7 +380,7 @@ else:
                 on_head="$(checks_on_pinned)"
                 if [ "${on_head:-1}" = "0" ]; then verdict="pending"
                 else
-                    checks_wait_sec="$(elapsed_sec)"
+                    checks_wait_sec="$(elapsed_sec)"; passed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
                     now="$(answer head_now)"
                     echo "pr-land: #${pr} checks passed (${verdict#pass }) after ${checks_wait_sec}s"; break
                 fi
@@ -642,7 +643,7 @@ remove_merged_branch() {
 record_merge() {
     "${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
         | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
-            --repo "${slug}" --checks-wait-sec "${checks_wait_sec}"
+            --repo "${slug}" --checks-wait-sec "${checks_wait_sec}" ${passed_at:+--passed-at "${passed_at}"}
 }
 
 # 起こしは merge を確かめた行の直後に打ち、 branch の掃除と merge の記録は起こしの後に回す (= 起こしは、 それらの結果を使わない)。

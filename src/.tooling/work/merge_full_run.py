@@ -58,7 +58,7 @@ public の repo は、 Actions の push の後は差分だけなので、 型の
 MERGE_FULL_RUN_POLL_SEC は stop の間に見直す間の秒 (既定 60)、 MERGE_FULL_RUN_WAIT_SEC は stop の間に待つ上限の秒 (既定 7200)
 
   python3 .tooling/work/merge_full_run.py after-merge --repo <owner/name> --pr <番号> --commit <sha> \\
-      --checks-wait-sec <秒> [--tier <階層>]
+      --checks-wait-sec <秒> [--passed-at <緑を読んだ時刻>] [--tier <階層>]
   python3 .tooling/work/merge_full_run.py run --repo <owner/name> --commit <sha> --clone <repo の共通の .git> [--tier <階層>]
   python3 .tooling/work/merge_full_run.py record --repo <owner/name> --commit <sha> --result <green|red> \\
       [--source <短い名前>] --clone <repo の共通の .git> [--tier <階層>]
@@ -145,7 +145,7 @@ def record_land(arguments: argparse.Namespace) -> int:
         pull = {}
     tier = arguments.tier or striking_tier()
     record = land_record(arguments.repo, arguments.pr, arguments.checks_wait_sec, arguments.commit,
-                         pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc), tier)
+                         pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc), tier, arguments.passed_at)
     try:
         append_record(LAND_RECORDS, record)
     except OSError as error:
@@ -441,6 +441,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     after.add_argument("--pr", required=True, type=int)
     after.add_argument("--commit", default="")
     after.add_argument("--checks-wait-sec", required=True, type=int)
+    after.add_argument("--passed-at", default="")
     after.add_argument("--tier", default="")
     run = commands.add_parser("run")
     run.add_argument("--repo", required=True)

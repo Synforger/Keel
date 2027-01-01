@@ -309,6 +309,9 @@ pull='{"mergedAt":"2026-12-07T05:00:00Z","commits":[{"committedDate":"2026-12-07
 out="$(printf '%s' "${pull}" | AGENT_TIER=tiers/P0 python3 "${RUN}" after-merge --repo o/r --pr 7 --commit "${COMMIT}" --checks-wait-sec 42 2>&1)"; code=$?
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
 check "merge の記録は 7 つの欄 (merge を打った階層を含む) を持つ (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "${line}" = "{\"checks_wait_sec\": 42, \"merge_commit\": \"${COMMIT}\", \"pr\": 7, \"push_to_merge_sec\": 600, \"repo\": \"o/r\", \"tier\": \"tiers/P0\", \"ts\": \"2026-12-07T05:00:00Z\"}" ]; echo $?)"
+printf '%s' "${pull}" | python3 "${RUN}" after-merge --repo o/r --pr 7 --commit "${COMMIT}" --checks-wait-sec 42 --passed-at 2026-12-07T04:59:50Z >/dev/null 2>&1
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "緑を読んだ時刻を渡すと passed_at の欄に書く: ${line}" "$([ "$(field "${line}" passed_at)" = '"2026-12-07T04:59:50Z"' ]; echo $?)"
 check "after-merge は何も言わず、 全部の試験を流さない: ${out}" "$([ -z "${out}" ] && [ ! -s "${FAKE_TASK_LOG}" ] && [ ! -f "${STATE}/merge-runs.jsonl" ]; echo $?)"
 out="$(printf 'garbage' | python3 "${RUN}" after-merge --repo o/r --pr 8 --commit "${COMMIT}" --checks-wait-sec 0 2>&1)"; code=$?
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"

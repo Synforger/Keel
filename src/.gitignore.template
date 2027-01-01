@@ -37,6 +37,9 @@ _scratch/
 # 横の目次の一覧 (= 階層ごとの pages/ から install_toc.py と起動の検査が作り直す生成物)
 **/pages/_toc.json
 
+# 設計図のページの中身の細部 (= 階層ごとの pages/design/detail/ は、設計図の道具がコードから作り直す生成物)
+**/pages/design/detail/
+
 # anon-words 実体 (= 派生先で各自書く、 .example のみ追跡)
 .tooling/local-ci/anon-words.txt
 

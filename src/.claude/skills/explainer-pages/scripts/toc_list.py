@@ -6,7 +6,7 @@
 - タブの `title` はトップの `<title>` (無ければ folder 名)、ページの `title` は `<title>` (無ければ file 名)
 - タブの `pages` の並びは、トップの `data-toc-pages` に書いたリンクの順 (toc_order.py)。リンクに無いページは後ろに path の順。
   `data-toc-pages` の無いタブは path の順
-- 数える相手は起動の検査 pages_orphans.py と同じ線 (`_` で始まる folder・`data/`・`src/`・名前に template を含む file は除く)
+- 数える相手は起動の検査 pages_orphans.py と同じ線 (`_` で始まる folder・`data/`・`src/`・名前に template を含む file・設計図の置き場 `design/` は除く)
 - そのページを 1 本も持たない folder (= メモだけの folder) は載せない
 """
 

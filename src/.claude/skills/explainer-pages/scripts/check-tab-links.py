@@ -3,7 +3,8 @@
 使い方: `python3 -I check-tab-links.py <タブの folder>`。抜けが 1 つでもあれば一覧を出して 1 で終わる。
 階層の `pages/` そのものを渡された時は、タブの folder でないと名指して 2 で終わる (階層のトップから
 辿れるかは、説明のページを持つタブだけを数える起動の検査の `pages_orphans` が見る。この検査で階層の `pages/` を読むと、
-雛形のままのタブのトップまで抜けに数える)。
+雛形のままのタブのトップまで抜けに数える)。設計図の置き場 `pages/design/` を渡された時も、タブの folder ではないと
+名指して 2 で終わる。
 
 確かめる事:
 1. タブの folder の中の `*.html` (= 説明のページ。枝の folder の中も。`_archive/`・`data/` の下と、組み立ての元
@@ -12,7 +13,8 @@
    枝の中のページもトップから直に辿る。トップに `data-toc-pages` の付いた要素が在れば、部品はその中のリンクだけを
    読むので、その中のリンクだけを数える
 2. トップページのリンクの先が、全部実在する (= `#` だけのリンクと `http` のリンクは除く)
-3. メモ (= `memo.md`) に書いた file の path が、全部トップページからもリンクされている (= メモだけに入口を作らない)
+3. メモ (= `memo.md`) に書いた file の path が、全部トップページからもリンクされている (= メモだけに入口を作らない)。
+   同じ階層の `pages/design/` の下は、横の目次が入口を持つので数えない
 4. 1 のページが、全部エージェントの根の `pages/_common/toc-sidebar.js` を、ページから見た正しい相対 path で読んでいる
    (根の階層のタブのページなら `../_common/toc-sidebar.js`、プロジェクトの階層のタブのページなら
    `../../../../pages/_common/toc-sidebar.js`)。git の作業木の中のページは、merge の後に置かれる場所から数える
@@ -40,6 +42,8 @@ from urllib.parse import unquote
 # `python3 -I` では隣の file が import の道に乗らないので、自分の folder を足す
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from install_toc import COMPONENT_NAME, SCRIPT_TAG, SOURCE, component_path_from, is_build_source, pages_in  # noqa: E402
+# install_toc puts .tooling/startup on the import path (through toc_list)
+from pages_orphans import DESIGN_FOLDER  # noqa: E402
 
 HREF_PATTERN = re.compile(r'href="([^"]+)"')
 # HTML のコメントの中 (雛形の書き方の例など) はリンクにも読み込みにも数えない
@@ -212,7 +216,8 @@ def check(tab_dir: Path) -> list[str]:
     if memo_path.is_file():
         for written in MEMO_PATH_PATTERN.findall(memo_path.read_text(encoding="utf-8")):
             target = Path(written).expanduser().resolve()
-            if target == index_path.resolve():
+            # the contents sidebar is the way into the design page, so the top page need not link it
+            if target == index_path.resolve() or target.is_relative_to(tab_dir.parent / DESIGN_FOLDER):
                 continue
             if target not in targets:
                 problems.append(f"メモにだけ書かれ、トップページから辿れない: {written}")
@@ -254,6 +259,9 @@ def main() -> int:
     if tab_dir.resolve().name == TIER_PAGES_NAME:
         print(f"タブの folder ではなく階層の pages/: {tab_dir}。タブの folder ({tab_dir}/<タブの id>) を 1 つずつ渡す。"
               "階層のトップから辿れるかは、起動の検査の pages_orphans の行で見る", file=sys.stderr)
+        return 2
+    if tab_dir.resolve().name == DESIGN_FOLDER and tab_dir.resolve().parent.name == TIER_PAGES_NAME:
+        print(f"タブの folder ではなく設計図の置き場: {tab_dir}。この検査はタブの folder だけを見る", file=sys.stderr)
         return 2
     problems = check(tab_dir)
     for problem in problems:

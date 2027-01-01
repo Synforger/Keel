@@ -15,6 +15,8 @@
   指していない物を「階層のトップから辿れない」、リンクの先が無い物を「階層のトップの無いリンク先」として数える。
   階層の分からないタブはここでも数えない
 - `_` で始まる folder (雛形・部品・退避) は数えない
+- `pages/design/` (DESIGN_FOLDER) は設計図のページの固定の置き場で、タブの folder ではない。残り物・階層のトップから
+  辿れないタブ・ページの名前の崩れのどれにも数えない (タブの中の `design/` という枝は、ほかの枝と同じに数える)
 - ページ (`pages/` の下の `.html`。`_` で始まる folder・`data/`・`src/` の下と、名前に template を含む組み立ての元は除く) の
   名前の崩れを数える。「題の無いページ」は `<title>` が無いか空の物。「同じ題のページ」は同じ題を持つ 2 本以上の組。
   「辿れないページ」は、階層のトップ・タブのトップ `<id>/index.html`・タブのメモ `<id>/memo.md` からリンクを辿って届かない物
@@ -54,6 +56,8 @@ TOP_PAGE = "index.html"
 MEMO = "memo.md"
 SKIPPED_PREFIX = "_"
 TAB_ID_PREFIX = "ses_"
+# the tier's fixed place for the design page (`pages/design/`), not a tab's folder; the pages skill imports it from here
+DESIGN_FOLDER = "design"
 SEEN_FILE = "seen-tabs.txt"
 UNKNOWN_GROUP = "別の機械のタブか不明"
 NORMAL_TIER = "normal"
@@ -167,8 +171,9 @@ def idle_days(folder: Path, now_s: float) -> int:
 
 
 def tab_folders(pages: Path) -> list[Path]:
-    """`pages/` の直下のタブの folder (`_` で始まる物を除く)。名前順。"""
-    return sorted(p for p in pages.iterdir() if p.is_dir() and not p.name.startswith(SKIPPED_PREFIX))
+    """`pages/` の直下のタブの folder (`_` で始まる物と設計図の置き場を除く)。名前順。"""
+    return sorted(p for p in pages.iterdir()
+                  if p.is_dir() and not p.name.startswith(SKIPPED_PREFIX) and p.name != DESIGN_FOLDER)
 
 
 def orphans(pages: Path, live_tabs: dict[str, str | None], seen_tabs: set[str], tier: str,
@@ -218,6 +223,8 @@ def explainer_pages(pages: Path) -> list[Path]:
     found = []
     for page in pages.rglob("*.html"):
         folders = page.relative_to(pages).parts[:-1]
+        if folders[:1] == (DESIGN_FOLDER,):
+            continue
         if any(name.startswith(SKIPPED_PREFIX) or name in SOURCE_FOLDERS for name in folders):
             continue
         if page.is_file() and BUILD_TEMPLATE_WORD not in page.name.lower():

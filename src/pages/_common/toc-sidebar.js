@@ -18,6 +18,9 @@
  *       出したページも木の中に残る。日付の無いリンクは新しい物に数えない
  *   右: このページの中の節 (h2・h3)。今読んでいる節に印。幅 RIGHT_MIN_PX 以上で出す
  *   下: 前のページ・次のページ (タブの中のページだけ、タブのトップページの並び順)
+ * The design page: when the tier has `pages/design/index.html`, one row leading to it sits at the very top of the left
+ * list, and the tier's top `pages/index.html` gets the same link after its h1. The pages under `pages/design/` are not a
+ * tab: that row is their current page, and they have no new-page list and no previous and next.
  * タブのトップは、ページ自身の URL から決める。ページの URL の最後の `/pages/` の次の 1 段をタブの folder とし、
  * ページがその下に在れば、枝の folder の中 (`<タブ>/model/x.html` など) でも `<タブ>/index.html` がトップで、
  * 枝の中のページもタブの中として前と次に並ぶ。この file の置き場には依らない。`/pages/` の下に無いページと、
@@ -52,6 +55,9 @@
   /** トップページの中で、新しく足したページを出す要素の印 */
   var NEW_MARK = "data-toc-new";
   var INDEX_PAGE = "index.html";
+  /** the tier's fixed place for the design page, not a tab's folder (DESIGN_FOLDER of .tooling/startup/pages_orphans.py) */
+  var DESIGN_FOLDER = "design";
+  var DESIGN_LABEL = "設計図";
   /** 階層の pages/ の直下の、ページの一覧の file */
   var LIST_FILE = "_toc.json";
   /** ページの URL の中で、階層の説明のページの置き場を指す段。この次の 1 段がタブの folder */
@@ -84,6 +90,8 @@
     ".tsb-side a:hover{background:var(--tsb-mark);}",
     ".tsb-side a.tsb-here{font-weight:700;background:var(--tsb-mark);}",
     ".tsb-side a.tsb-out::after{content:' ↗';color:var(--tsb-muted);}",
+    ".tsb-design{margin:0 0 8px;} .tsb-design>ol>li>a{font-weight:700;}",
+    ".tsb-design-entry{margin:0 0 12px;} .tsb-design-entry a{color:var(--link,LinkText);font-weight:600;}",
     ".tsb-new{margin:10px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line,GrayText);} .tsb-new h6{margin-top:0;}",
     ".tsb-new small{margin-left:6px;color:var(--tsb-muted);font-size:11.5px;font-weight:400;}",
     ".tsb-branch{margin:2px 0;} .tsb-head{display:flex;align-items:center;gap:2px;}",
@@ -466,6 +474,15 @@
     }).catch(function () { return null; });
   }
 
+  /** Resolves to whether the server has the page. It asks with GET and drops the body, because the page server of the
+   *  client answers HEAD with 405. */
+  function pageExists(url) {
+    return fetch(url, { cache: "no-cache" }).then(function (response) {
+      if (response.body) { response.body.cancel(); }
+      return response.ok;
+    }).catch(function () { return false; });
+  }
+
   /** 今読んでいる見出しの番号 (= 頭がバーの下 ACTIVE_OFFSET_PX までに来た最後の見出し。無ければ -1) を返す。
    *  ページの一番下まで送った時は、上まで上がれない最後の見出しを選ぶ。 */
   function activeIndex(headings) {
@@ -498,6 +515,10 @@
     var indexUrl = top.url;
     var pagesAt = here.lastIndexOf(PAGES_FOLDER);
     var pagesUrl = pagesAt < 0 ? "" : here.slice(0, pagesAt + PAGES_FOLDER.length);
+    var designUrl = pagesUrl ? pagesUrl + DESIGN_FOLDER + "/" + INDEX_PAGE : "";
+    var isDesign = !!pagesUrl && isUnder(here, pagesUrl + DESIGN_FOLDER + "/");
+    // the folder of the design page is not a tab: its index.html is its top, and its links are not a tab's pages
+    if (isDesign) { indexUrl = designUrl; }
     var style = element("style");
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -547,6 +568,8 @@
       var items;
       if (list) {
         items = [{ branch: tierBranch(list, pagesUrl) }];
+      } else if (isDesign) {
+        items = [{ page: { href: pagesUrl + INDEX_PAGE, title: "階層のトップ", inTab: true } }];
       } else {
         // 一覧が無い時は木のタブの段も無いので、タブのトップへの行を先頭に置く
         var others = links.filter(function (page) { return page.href !== indexUrl; });
@@ -554,22 +577,27 @@
           .concat(folderItems(others, indexUrl.replace(/[^/]*$/, ""), ""));
       }
       var hereLink = appendItems(left, items, here, leftLocal.list, STORE_BRANCHES + (list ? pagesUrl : indexUrl));
-      if (!hereLink) {
+      // on a design page the sections already hang under the design row
+      if (!hereLink && !isDesign) {
         left.appendChild(element("h6", "", document.title || "このページ"));
         left.appendChild(leftLocal.list);
       }
       addPager(order);
-      addCrumbs(items, list ? [] : [{ caption: "タブのトップ", href: indexUrl }]);
+      if (isDesign) {
+        addCrumbs(items, [], [{ caption: DESIGN_LABEL, href: designUrl }]);
+      } else {
+        addCrumbs(items, list ? [] : [{ caption: "タブのトップ", href: indexUrl }], []);
+      }
       keepVisible(left, hereLink);
     }
 
     /** ページの頭に「階層 › タブ › folder › このページ」を置く (一覧が読めない時は「タブのトップ › folder › このページ」)。
-     *  トップページ自身には置かない。 */
-    function addCrumbs(items, head) {
+     *  トップページ自身には置かない。head goes before the branches that hold the page, tail after them. */
+    function addCrumbs(items, head, tail) {
       if (here === indexUrl) { return; }
       var nav = element("nav", "tsb-crumbs");
       nav.setAttribute("aria-label", "このページの場所");
-      head.concat(branchTrail(items, here)).forEach(function (step) {
+      head.concat(branchTrail(items, here), tail).forEach(function (step) {
         if (step.href && !isSamePage(step.href, here)) {
           var link = element("a", "", step.caption);
           link.href = step.href;
@@ -581,6 +609,26 @@
       });
       nav.appendChild(element("b", "", document.title || "このページ"));
       collected.root.insertBefore(nav, collected.root.firstChild);
+    }
+
+    /** Puts the row of the design page at the top of the left list, and on the tier's top also a link after its h1. */
+    function addDesignEntry() {
+      var row = element("div", "tsb-design");
+      var item = element("li");
+      var link = element("a", isDesign ? "tsb-here" : "", DESIGN_LABEL);
+      link.href = designUrl;
+      item.appendChild(link);
+      if (isDesign) { item.appendChild(leftLocal.list); }
+      row.appendChild(element("ol")).appendChild(item);
+      left.insertBefore(row, left.firstChild);
+      if (!isSamePage(here, pagesUrl + INDEX_PAGE) && !isSamePage(here, pagesUrl)) { return; }
+      var entry = element("p", "tsb-design-entry");
+      var entryLink = element("a", "", DESIGN_LABEL);
+      entryLink.href = designUrl;
+      entry.appendChild(entryLink);
+      var heading = collected.root.querySelector("h1");
+      if (heading) { heading.insertAdjacentElement("afterend", entry); }
+      else { collected.root.insertBefore(entry, collected.root.firstChild); }
     }
 
     function addPager(order) {
@@ -677,7 +725,14 @@
     update();
     revealTarget(location.hash);
 
-    Promise.all([loadLinks(indexUrl, top.isTab), loadList(pagesUrl)]).then(function (read) { fillPages(read[0], read[1]); });
+    var links = isDesign ? Promise.resolve([]) : loadLinks(indexUrl, top.isTab);
+    Promise.all([links, loadList(pagesUrl)]).then(function (read) { fillPages(read[0], read[1]); });
+    // asked for on its own, so that the list above does not wait for it
+    if (isDesign) {
+      addDesignEntry();
+    } else if (designUrl) {
+      pageExists(designUrl).then(function (isThere) { if (isThere) { addDesignEntry(); } });
+    }
   }
 
   if (document.readyState === "loading") {

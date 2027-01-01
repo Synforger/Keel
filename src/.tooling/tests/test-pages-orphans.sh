@@ -6,6 +6,7 @@
 # 先の無いリンクを持つ時に数える事 (= 階層の伏せてあるタブは数えない) と、
 # タブの一覧が読めない時に UNKNOWN になる事と、 git に載っていて一度もこの機械で見ていない id の folder を
 # 残り物に数えず「別の機械のタブか不明」に出す事と、 ページの名前の崩れ (題が無い・同じ題・辿れない) を数える事を確かめる。
+# The design page's place `pages/design/` is no tab's folder and none of its pages is counted.
 #
 #   bash .tooling/tests/test-pages-orphans.sh
 set -uo pipefail
@@ -175,6 +176,24 @@ check "どこからも辿れないページを数える" "$(flaws)" \
 for n in 1 2 3; do write_page "${P}/ses_withpage/model/lost${n}.html" "lost${n}"; done
 check "path は先頭の 3 本まで" "$(flaws)" \
     "pages_orphans: 4 (${EMPTY} / 辿れないページ 4: ses_withpage/model/lost.html ses_withpage/model/lost1.html ses_withpage/model/lost2.html)"
+
+rm "${P}"/ses_withpage/model/lost*.html
+# the design page's place: no title, the same title as another page, linked from nowhere, and a page under detail/
+mkdir -p "${P}/design/detail"
+echo no-title > "${P}/design/index.html"
+write_page "${P}/design/detail/box.html" depth
+echo '{}' > "${P}/design/design.json"
+check "design/ は残り物にも名前の崩れにも数えない" "$(flaws)" "pages_orphans: 0"
+write_page "${P}/index.html" top '<a href="./design/index.html">design</a>'
+check "design/ へのリンクは、file が在れば無いリンク先に数えない" "$(flaws)" "pages_orphans: 0"
+rm "${P}/design/index.html"
+check "design/ へのリンクでも、file が無ければ無いリンク先に数える" "$(flaws)" \
+    "pages_orphans: 1 (${EMPTY} / 階層のトップの無いリンク先 1: ./design/index.html)"
+write_page "${P}/index.html" top
+mkdir -p "${P}/ses_withpage/design"
+write_page "${P}/ses_withpage/design/lost.html" lost
+check "タブの中の design/ という枝は、ほかの枝と同じに数える" "$(flaws)" \
+    "pages_orphans: 1 (${EMPTY} / 辿れないページ 1: ses_withpage/design/lost.html)"
 
 fake_tabs "" 1
 check "tabs list が失敗したら UNKNOWN" "$(run --tier normal)" "pages_orphans: UNKNOWN (tabs list が読めない (PWA のタブの外))"

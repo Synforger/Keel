@@ -3,7 +3,8 @@
 # data-added on the tab's top page. A throwaway agent holds one tab: a page committed 30 days ago, pages committed now
 # (one with a dated link, one without), a page not committed yet, and a page whose only dated link lies outside the
 # element marked data-toc-pages. The pages without a date are named, the others are not; a tab outside git and a tab
-# git ignores are not checked.
+# git ignores are not checked. The design page's place `pages/design/` is refused as a tab folder, and a memo that
+# names a file under it does not ask the top page for a link.
 #
 #   bash .tooling/tests/test-check-tab-links-added.sh   (called by the template's `task ci`)
 set -uo pipefail
@@ -105,6 +106,22 @@ printf 'pages/ses_ignored/\n' > "${AGENT}/.gitignore"
 run_check "${IGNORED}"
 check "a tab git ignores is not asked for dates" lacks "data-added が無い"
 check "a tab git ignores has no other finding" has "ok: "
+
+# the design page is reached by the contents sidebar, not by a tab's top page
+DESIGN="${AGENT}/pages/design"
+page "${DESIGN}/index.html"
+check "the design folder is refused as a tab folder" bash -c "python3 -I '${SCRIPTS}/check-tab-links.py' '${DESIGN}' > '${T}/out' 2>&1; [ \$? -eq 2 ]"
+check "the refusal names the design folder" has "設計図の置き場"
+MEMOED="${AGENT}/pages/ses_memo"
+page "${MEMOED}/index.html"
+install_toc "${MEMOED}"
+# the memo names paths under the home folder, so the throwaway agent is the home of this run
+printf '`~/agent/pages/design/index.html`\n' > "${MEMOED}/memo.md"
+HOME="${T}" run_check "${MEMOED}"
+check "a memo that names the design page asks for no link on the top page" has "ok: "
+printf '`~/agent/pages/index.html`\n' > "${MEMOED}/memo.md"
+HOME="${T}" run_check "${MEMOED}"
+check "a memo that names another file outside the tab still asks for a link" has "メモにだけ書かれ"
 
 [ "${fail}" -eq 0 ] || sed 's/^/    /' "${T}/out"
 echo "test-check-tab-links-added: ${pass} passed, ${fail} failed"

@@ -64,6 +64,8 @@ lib/plain_lib.py | - no machine can try it | no test
 ?hooks/marked_hook.py | tests/test-plain.sh | a ? row whose guarded thing alone is marked
 hooks/marked_hook.py | tests/test-marked.sh | a row without ? naming marked paths
 kit/inner/tool.py | - tried by hand | a row without ? naming a file in a marked folder
+?hooks/table.toml | tests/test-marked.sh | a ? row guarding a data file whose test alone is marked
+hooks/table.toml | tests/test-marked.sh | the same row without ?
 EOF
 cat > "${S}/layout.base.txt" <<'EOF'
 # .tooling/hooks : marked_hook.py is a comment
@@ -124,11 +126,13 @@ check "a ? row whose test alone is marked is named" named ".tooling/contracts.ba
 check "a ? row whose guarded thing alone is marked is named" named ".tooling/contracts.base.txt:6 uses .tooling/hooks/marked_hook.py"
 check "a row without ? names each marked path it holds" bash -c "grep -qxF '  FAIL: .tooling/contracts.base.txt:7 uses .tooling/hooks/marked_hook.py' '${T}/out' && grep -qxF '  FAIL: .tooling/contracts.base.txt:7 uses .tooling/tests/test-marked.sh' '${T}/out'"
 check "a row naming a file in a marked folder is named" named ".tooling/contracts.base.txt:8 uses .tooling/kit/"
+check "a ? row guarding a data file whose test alone is marked is not named" bash -c "! grep -q 'contracts.base.txt:9 ' '${T}/out'"
+check "the same row without ? is named" named ".tooling/contracts.base.txt:10 uses .tooling/tests/test-marked.sh"
 check "a comment, a ? row with both marked, and rows with nothing marked are not named" bash -c "! grep -qE 'contracts.base.txt:(1|2|3|4) ' '${T}/out'"
 check "a layout name without ? that is a marked file is named" named ".tooling/layout.base.txt:3 uses .tooling/lib/marked_lib.py"
 check "a layout name without ? that is a marked folder is named" named ".tooling/layout.base.txt:4 uses .tooling/kit/"
 check "a layout comment, glob and ? name are not named" bash -c "! grep -qE 'layout.base.txt:(1|2) ' '${T}/out'"
-check "every finding is listed (14 lines in all)" [ "$(grep -c 'FAIL:' "${T}/out")" -eq 14 ]
+check "every finding is listed (15 lines in all)" [ "$(grep -c 'FAIL:' "${T}/out")" -eq 15 ]
 
 # the same tree without the unmarked files and the rows that lean on marked paths is green
 printf '?hooks/marked_hook.py | tests/test-marked.sh | both marked\nlib/plain_lib.py | tests/test-plain.sh | neither\n' > "${S}/contracts.base.txt"

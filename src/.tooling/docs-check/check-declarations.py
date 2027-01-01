@@ -37,7 +37,7 @@
     is a problem. Every such row is listed with its reason on each run (a `no test:` line, not a problem).
     The reason holds no `|` and no `#` (they split the row and start a comment)
   - 対象の頭の `?` = 機械全体の hook のように、 持たない派生もある道具の行。 対象もテストも無い派生では
-    その行を見ず、 どちらかが在れば普通の行として見る
+    その行を見ず、 どちらかが在れば普通の行として見る。 対象がデータの file の行は、 テストが無ければ見ない
 
 派生が型の行を外す口 (= 派生の file にだけ書ける。 理由の `#` が要る):
   - layout:    `!<folder> : <名前> ...  # <理由>`   型の同じ folder の行から、 その名前を外す

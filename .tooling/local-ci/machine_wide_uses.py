@@ -15,7 +15,8 @@ The two declaration tables the template ships are read too, since the derivation
 
 - a row of `.tooling/contracts.base.txt` leans on a marked path when it has no `?` and its guarded thing or its test
   is marked (the check calls the missing one missing), or when it has a `?` and only one of the two is marked (the
-  row stays, as the other is there, and the check calls the marked one missing);
+  row stays, as the other is there, and the check calls the marked one missing). A `?` row that guards a data file
+  (no script suffix) is not read there without its test, so the mark on its test alone is fine;
 - a name of `.tooling/layout.base.txt` without `?` that is a marked path leans on it (nothing matches it there).
 
 A line that names a marked file and, on the same line, tests that the file is there (`[ -f <path> ]`,
@@ -185,6 +186,8 @@ def contract_uses(text: str, marked: list[str]) -> list[tuple[int, str]]:
         has_test = not parts[1].startswith("-")
         test = marked_path(CONTRACTS_FOLDER + parts[1], marked) if has_test else None
         named = [path for path in (target, test) if path]
+        if is_optional and named == [test] and not parts[0].endswith(CODE_SUFFIXES):
+            continue
         if named and (not is_optional or len(named) == 1):
             found.extend((number, path) for path in named)
     return found

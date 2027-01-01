@@ -170,12 +170,14 @@ check "理由の無い !@machine-wide は止まる" [ $? -ne 0 ]
 check "理由の無い !@machine-wide を名指す" grep -qxF "    !@machine-wide" "${T}/out"
 check "理由の無い !@machine-wide では何も写さない" [ ! -e "${AGENT}/.tooling/startup/status.sh" ]
 
-# 本物の宣言: 約束の表の `?` (= 機械全体の物) の対象とテストは全部印を持つ (= 欠けると、 外した派生に部品の無い物だけが降りる)
+# 本物の宣言: 約束の表の `?` (= 機械全体の物) の道具とテストは全部印を持つ (= 欠けると、 外した派生に部品の無い物だけが降りる)。
+# データの file は数えない (= 門がエージェントの側の写しを読む表は、 印を持たずに全派生へ降りる)
 REAL="$(cd "$(dirname "${SYNC}")/../.." && pwd)"
-machine_wide="$(sed -nE 's/^\?([^[:space:]|]+)[^|]*\|[[:space:]]*([^[:space:]|]+).*/\1 \2/p' "${REAL}/src/.tooling/contracts.base.txt" | tr ' ' '\n' | sort -u)"
+machine_wide="$(sed -nE 's/^\?([^[:space:]|]+)[^|]*\|[[:space:]]*([^[:space:]|]+).*/\1 \2/p' "${REAL}/src/.tooling/contracts.base.txt" | tr ' ' '\n' | grep -E '\.(py|sh)$' | sort -u)"
 unmarked="$(for p in ${machine_wide}; do grep -qE "^\.tooling/${p}[[:space:]]+#.*@machine-wide" "${REAL}/.synced-paths.txt" || printf '%s ' "${p}"; done)"
 check "約束の表の機械全体の物を読めている" [ -n "${machine_wide}" ]
 check "約束の表の機械全体の物は全部印を持つ (無い: ${unmarked})" [ -z "${unmarked}" ]
+check "門がエージェントの側から読む型の表は、 印を持たずに降りる" bash -c 'line="$(grep -E "^\.tooling/hooks/skill-triggers\.base\.toml([[:space:]]|$)" "$1")" && ! grep -qE "#[[:space:]]*@machine-wide" <<< "${line}"' _ "${REAL}/.synced-paths.txt"
 
 # --- 宣言を持たない古い base -------------------------------------------------------
 setup

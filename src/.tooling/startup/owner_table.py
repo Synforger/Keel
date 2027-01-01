@@ -34,6 +34,8 @@ NORMAL_ROWS: dict[str, str] = {
     "e2e_gate": r"^e2e_gate: ok",
     # 1 日を通して遅い状態の行 (派生が `local.d` に置く測り) は機械の全タブに同じ答えが出るので、 言うのは持ち主の階層だけ
     "day_speed": r"^day_speed: ok",
+    # 全部の段の設計図を 1 行で言い、 見直しの要る段も作れない段も無い時は行を出さないので、 出た行はどれも警告
+    "loft_pages": r"(?!)",
 }
 
 # A healthy `template_lag` line: every lock is current, or no repository holds one. Its other lines go to the tier

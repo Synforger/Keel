@@ -539,6 +539,13 @@ step_unchecked_repos() {
     fi
 }
 
+# 6j2. 設計図のページ (= `<階層>/pages/design/`) を今のコードに合わせる手。 作るのは道具 Loft で、 無い機械では黙る (= loft-pages.sh)
+step_loft_pages() {
+    if [ -f .tooling/startup/loft-pages.sh ]; then
+        bash .tooling/startup/loft-pages.sh
+    fi
+}
+
 # 6h. 番人が名乗りの検査をかけ、 締めの commit で初めて止まる階層 (= 判定は pending_approvals.py)。
 #     持ち主はその階層で、 route_by_owner.py がその階層のタブにだけ出す。
 #     種類はここで guard_repo_kind (= guard-place.sh) が番人に訊いて渡す (= python から番人の部品を呼ぶと、 境界を読んだタブで番人が止める)

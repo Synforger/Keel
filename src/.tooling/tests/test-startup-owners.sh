@@ -279,6 +279,7 @@ ci_speed(claude-pwa-client): checks median 30s (14d, n=3) / push-to-merge median
 ci_speed(other-tool): checks median 8s (14d, n=2) / push-to-merge median none / misses 0
 ticket_stays: 46 (outside_boundary 45, opener_removed 1)
 guard_trials: RECORDS ONLY for more than 3 days (same-files records only, for 5 day(s))
+loft_pages: ok (3 of 3 built; 要確認 tiers/P1 2)
 EOF
 declared() { AGENT_TIER="$1" AREA_GUARD_HOOK="${HOOK}" python3 "${ROUTE}" --root "${AGENT}" "${STEPS}.declared"; }
 has_declared() { local out; out="$(declared "$2")"; if grep -qE -- "$3" <<< "${out}"; then ok; else bad "$1 (want: $3)" "${out}"; fi; }
@@ -294,6 +295,10 @@ if grep -qE '^ticket_stays: 46 ' <<< "${without_declaration}"; then ok; else bad
 printf 'guard_trials tiers/P1\n' > "${ROW_OWNERS_FILE}"
 has_declared 'the declared tier sees the overdue trial of the guard' tiers/P1 '^guard_trials: RECORDS ONLY'
 has_declared 'normal gets the overdue trial as others, naming its owner' normal '^others: guard_trials 1 \(owner tiers/P1\)$'
+
+printf 'loft_pages tiers/P1\n' > "${ROW_OWNERS_FILE}"
+has_declared 'the declared tier sees the design pages whose words need a look' tiers/P1 '^loft_pages: ok .*要確認'
+has_declared 'normal gets the design pages as others, naming their owner' normal '^others: loft_pages 1 \(owner tiers/P1\)$'
 
 printf '# a comment\n\nagent_guard tiers/P1\n' > "${ROW_OWNERS_FILE}"
 has_declared 'the declared tier sees the agent_guard warning as it is' tiers/P1 '^agent_guard: STALE \(running abc'

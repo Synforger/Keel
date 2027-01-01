@@ -81,7 +81,8 @@ check "and says the declared capacity is exceeded" has "declared capacity exceed
 printf -- '---\ntitle: small\ncapacity: 1KB\n---\nshort\n' > "${R}/big.md"
 hook big.md
 check "a file within its declared capacity passes" [ $? -eq 0 ]
-git -C "${R}" -c user.name=test -c user.email=test@example.invalid commit -q --no-verify -m "small big.md" -- big.md note.txt || echo "FAIL: the setup commit"
+# a setup commit runs the hooks of the machine like any other; they read their settings under the real platform, not the throwaway one
+env -u AGENT_PLATFORM_ROOT git -C "${R}" -c user.name=test -c user.email=noreply@github.com commit -q -m "small big.md" -- big.md note.txt || echo "FAIL: the setup commit"
 { printf -- '---\ntitle: big\ncapacity: 1KB\n---\n'; head -c 2000 /dev/zero | tr '\0' x; echo; } > "${R}/big.md"
 echo two > "${R}/note.txt"
 hook note.txt
@@ -312,7 +313,7 @@ git -C "${TEMPLATE}" init -q -b develop
 printf '# tool a\n' > "${TEMPLATE}/src/.tooling/tool-a.sh"
 printf '# a tool the template changed\n' > "${TEMPLATE}/src/.tooling/tool-d.sh"
 git -C "${TEMPLATE}" add -A
-git -C "${TEMPLATE}" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@example.invalid commit -q -m template
+env -u AGENT_PLATFORM_ROOT git -C "${TEMPLATE}" -c user.name=t -c user.email=noreply@github.com commit -q -m template
 SYNCED="$(git -C "${TEMPLATE}" rev-parse HEAD)"
 printf '# synced from base: %s\n' "${SYNCED}" > "${R}/.synced-paths.txt"
 skipped_line="tooling tests: skipped, the staged files are the template's ${SYNCED:0:7} that its CI tested"

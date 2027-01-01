@@ -34,7 +34,7 @@ STAND_IN_LIST='.tooling/commit/check-conflict-markers.sh'
 printf '%s\n.tooling/listed.sh\n' "${STAND_IN_LIST}" > "${R}/.synced-paths.txt"
 printf '#!/bin/bash\n' > "${R}/src/.tooling/listed.sh"
 git -C "${R}" add -A
-git -C "${R}" -c user.name=fixture -c user.email=fixture@example.com commit -q --no-verify -m base
+git -C "${R}" -c user.name=fixture -c user.email=noreply@github.com commit -q -m base
 
 stage() { git -C "${R}" add -- "$@"; }
 unstage() { git -C "${R}" reset -q; }

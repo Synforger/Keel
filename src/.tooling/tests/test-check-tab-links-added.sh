@@ -42,7 +42,7 @@ commit_at() { # <days ago> <message> <path...>
     shift 2
     agit add -- "$@" > /dev/null
     export GIT_AUTHOR_DATE="${stamp}" GIT_COMMITTER_DATE="${stamp}"
-    agit commit -q -m "${message}" --no-verify
+    agit commit -q -m "${message}"
     unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
 }
 run_check() { python3 -I "${SCRIPTS}/check-tab-links.py" "$1" > "${T}/out" 2>&1; }

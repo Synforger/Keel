@@ -301,8 +301,8 @@ check "heredoc を開く行の命令では当てる" names "$(both "${W}/missing
 
 # 配る型の表そのもので、 派生の表に行が無くても、 子のタブは起動と入れ替えの引き金で子の手順を名指される
 CHILD="${W}/child-agent"; CHILD_PLATFORM="${W}/child-platform"
-mkdir -p "${CHILD}/.claude/skills/sub-agent" "${CHILD}/.claude/skills/child-tab" "${CHILD}/.claude/skills/session-end" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children"
-touch "${CHILD}/.claude/skills/sub-agent/SKILL.md" "${CHILD}/.claude/skills/child-tab/SKILL.md" "${CHILD}/.claude/skills/session-end/SKILL.md" "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-children/SKILL.md"
+mkdir -p "${CHILD}/.claude/skills/sub-agent" "${CHILD}/.claude/skills/child-tab" "${CHILD}/.claude/skills/session-end" "${CHILD_PLATFORM}/tools/Window/skills/tabs-children"
+touch "${CHILD}/.claude/skills/sub-agent/SKILL.md" "${CHILD}/.claude/skills/child-tab/SKILL.md" "${CHILD}/.claude/skills/session-end/SKILL.md" "${CHILD_PLATFORM}/tools/Window/skills/tabs-children/SKILL.md"
 shipped() { # <payload の JSON> [env の引数...]
     local payload="$1"; shift
     printf '{%s}' "${payload}" | env "$@" SKILL_GATE_BASE_TABLE="${HOOKS}/skill-triggers.base.toml" SKILL_GATE_TABLE="${W}/missing.toml" \
@@ -316,7 +316,7 @@ check "型の表だけで、 子の起動は親の手順の skill を読ませ�
 check "型の表だけで、 子の起動は client の tabs-children の skill を名指す" names "${out}" pwa-client:tabs-children
 check "型の表だけで、 子でない起動は黙る" silent "$(shipped "${START}" -u AGENT_CHILD)"
 # 型の表の tabs deck の行は、 tabs deck の全部の口で client の tabs-deck の skill を名指す (= client の無い器では黙る)
-mkdir -p "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-deck"; touch "${CHILD_PLATFORM}/tools/claude-pwa-client/skills/tabs-deck/SKILL.md"
+mkdir -p "${CHILD_PLATFORM}/tools/Window/skills/tabs-deck"; touch "${CHILD_PLATFORM}/tools/Window/skills/tabs-deck/SKILL.md"
 for command in 'tabs deck mine' 'tabs deck ask ses_x q.md' 'tabs deck done 3' 'cd x && tabs deck add t.md'; do
     check "型の表だけで、 tabs deck の口は client の tabs-deck の skill を名指す: ${command}" names "$(shipped "$(tool Bash "{\"command\":\"${command}\"}")" -u AGENT_CHILD)" pwa-client:tabs-deck
 done

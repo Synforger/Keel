@@ -44,7 +44,7 @@ prompt = '<session-rollover phase="close">'
 [[skill]]
 name = "pwa-client:tabs-children"
 # 子の側の手順の本体は client の plugin が持つ (= client の無い器では黙る)
-file = "{platform}/tools/claude-pwa-client/skills/tabs-children/SKILL.md"
+file = "{platform}/tools/Window/skills/tabs-children/SKILL.md"
 [[skill.when]]
 event = "SessionStart"
 env = ["AGENT_CHILD=1"]
@@ -52,7 +52,7 @@ env = ["AGENT_CHILD=1"]
 [[skill]]
 name = "pwa-client:tabs-deck"
 # tabs deck の手順は client の plugin が持つ (= client の無い器では黙る)
-file = "{platform}/tools/claude-pwa-client/skills/tabs-deck/SKILL.md"
+file = "{platform}/tools/Window/skills/tabs-deck/SKILL.md"
 [[skill.when]]
 tools = ["Bash"]
 # tabs deck の全部の口 (mine・ask・add・done など)。 一覧を見るだけの tabs list では読ませない

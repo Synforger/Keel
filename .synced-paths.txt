@@ -411,7 +411,8 @@ tiers/_template-tier/
 # pages/ = 説明のページとタブのメモの置き場の運用と、 タブの folder の雛形 (= 階層のトップ index.html は派生がタブの一覧を書くので除外)
 pages/_README.md
 pages/_template-tab/
-pages/_common/
+# pages/_common/ は file で名指す (= 設計図の道具が、 同じ folder の loft/ に自分の部品を置く。 folder ごと挙げると、 取り込みが派生の足した物と数えて止まる)
+pages/_common/toc-sidebar.js
 journal/_README.md
 work/_README.md
 plans/_README.md

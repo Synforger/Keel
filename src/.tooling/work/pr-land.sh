@@ -26,6 +26,8 @@
 #      ただし private の repo で、 PR の先頭に検査を作る workflow (= base への pull request か、 head の branch への push で
 #      走る物) が 1 本も無い時は待たない (= 検査は来ない。 決まりでは、 private の repo の検査は merge の前に手元で流す `task ci` (= 差分から選んだ試験) で、
 #      それを流してから打つ)。 公開の repo は Actions の結果で判定するので、 検査を作る workflow が無ければ止まる。
+#      private の repo で、 載っている検査が全部飛ばした物で、 先頭の run も全部飛ばされて終わっている時 (= workflow が private の repo で
+#      自分を飛ばす形) も、 走る検査は来ないので待たずに merge へ進み、 `pr-land: #<n> no check ran: ...` と言う (= 通ったとは言わない)
 #      作るかを数えるのは、 先頭に検査がまだ 1 本も載っていない時だけ (= 載っていれば数えずに待つ)。 base の
 #      `.github/workflows/` の各 file の `on:` を lib/pr_workflows.py で読み、 読めない file と、 folder を読めない時は
 #      作ると数える (= 待つ側に倒す。 空待ちは遅いだけだが、 来る検査を待たずに merge すると赤のまま入る)
@@ -317,6 +319,22 @@ were_read() {
     done
 }
 HEAD_ASKS=(head_runs head_statuses head_now)
+# run が 1 本も来ない・PR の側の run が来ない、と読むまでの秒
+RUNS_REGISTER_SEC=60
+# PR の先頭の run の姿 (= some: 走っている物か、 飛ばされたのではない物が在る・1 本も無い / pull: 全部が飛ばされて終わり、 PR の側の run が在る /
+# push: 全部が飛ばされて終わり、 PR の側の run はまだ無い)
+SKIPPED_RUNS='if length == 0 or any(.[]; .status != "completed" or .conclusion != "skipped") then "some"
+    elif any(.[]; .event == "pull_request") then "pull" else "push" end'
+# 先頭の run が全部飛ばされて終わっているか。 PR の側の run は push の側より 10 秒ほど後に載るので、 それが載るまでは「全部」 と読まない
+# (= push の側だけの workflow の repo は、 RUNS_REGISTER_SEC 待っても載らない時に読む)。 引数はこれまで待った秒
+every_run_skipped() {
+    local seen
+    seen="$(ask_gh run list --commit "${pinned}" --json status,conclusion,event -q "${SKIPPED_RUNS}")" || return 1
+    [ "${seen}" = pull ] || { [ "${seen}" = push ] && [ "$1" -ge "${RUNS_REGISTER_SEC}" ]; }
+}
+# private の repo で、 全部が飛ばされたと続けて何回読めば、 走る検査は来ないとするか (= 同じ時に載る別の workflow が 1 回目の見の直後に出る隙を塞ぐ)
+SKIPPED_LOOKS=2
+skipped_looks=0
 # 検査が全部通り、 run の片付けだけが残る間は、 最初の QUICK_ROUNDS 回を 1 秒おきに見る (= run は最後の検査の数秒後に終わる)
 QUICK_ROUNDS=4
 runs_left=""
@@ -363,6 +381,16 @@ else:
     # 飛ばした検査だけなら、 走る検査はまだ登録されていない (= push の側の workflow が先に飛ばした物だけを載せる)
     skipped_only=""
     [ "${verdict}" = skipped ] && { skipped_only=1; verdict="pending"; }
+    # private の repo では、 workflow が自分を飛ばすと、 走る検査は待っても来ない (= 公開の repo は Actions の結果で判定するので待つ)
+    if [ -n "${skipped_only}" ] && [ "${visibility}" = PRIVATE ] && every_run_skipped "${waited}"; then
+        skipped_looks=$((skipped_looks + 1))
+        if [ "${skipped_looks}" -ge "${SKIPPED_LOOKS}" ]; then
+            echo "pr-land: #${pr} no check ran: this private repo skips every workflow run on its head; its check is the task ci run before the merge"
+            break
+        fi
+    else
+        skipped_looks=0
+    fi
     case "${verdict}" in
         pass*)
             # 載っている検査が全部通っても、 run が走っていれば後から検査が足される (= 読む権限が無い時は検査だけで決める)
@@ -419,7 +447,7 @@ else:
   then the same with '-F enabled=true' and the allowed_actions it had), then push to the PR again"
         stop "the checks on #${pr} did not finish in ${TIMEOUT}s (not merged)"
     fi
-    pause="$(pause_sec "${waited}" "${verdict}" "$([ -n "${runs_left}" ] && echo 2 || echo 1)")"
+    pause="$(pause_sec "${waited}" "${verdict}" "$([ -n "${runs_left}" ] || { [ -n "${skipped_only}" ] && [ "${visibility}" = PRIVATE ]; } && echo 2 || echo 1)")"
     if [ -n "${runs_left}" ] && [ "${verdict}" = pending ] && [ "${QUICK_ROUNDS}" -gt 0 ] && [ -z "${PR_LAND_INTERVAL:-}" ]; then
         pause=1; QUICK_ROUNDS=$((QUICK_ROUNDS - 1))
     fi
@@ -538,7 +566,6 @@ COMMIT_RUNS_VERDICT='if length == 0 then "none"
     elif any(.[]; (.conclusion | IN("success", "skipped", "neutral", "cancelled")) | not) then "fail"
     elif any(.[]; .conclusion == "cancelled") then "cancelled"
     else "pass" end'
-RUNS_REGISTER_SEC=60
 
 # merge の commit の run が全部終わるまで待ち、 結果を pass・fail・cancelled・none・unread・timeout の 1 語で出す (= 待つ上限は TIMEOUT。
 # run が 1 本も来ないまま RUNS_REGISTER_SEC (= TIMEOUT が短ければそれ) 経てば none)

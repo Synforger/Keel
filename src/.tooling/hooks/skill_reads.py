@@ -2,7 +2,9 @@
 
 Read means: the body the harness injects when a skill is loaded (`Base directory for this skill: <folder>`),
 or a Read tool call on the skill's SKILL.md. A skill the table gives a `file` is found by that file: its folder
-after the mark, or its path in the Read call. Any other skill is found by its name: `.../<name>` after the mark,
+after the mark, or its path in the Read call, links followed (a tool's folder that got another name keeps a link at the
+old one, and a session begun before goes on loading from there). Once that link is gone, a loaded body that is the text
+the SKILL.md holds now still counts. Any other skill is found by its name: `.../<name>` after the mark,
 or `skills/<name>/SKILL.md` in the Read call. A Bash command that only names the file (an edit, a search) is not
 a read. Each read keeps the time of its transcript row, so the gate can ask again when the SKILL.md changed after
 it; an Edit or Write the session itself made to that file, after a read, counts as reading the version it wrote, and
@@ -13,6 +15,7 @@ That line is not taken on its word (what the harness compared is not in the reco
 body the record shows loaded earlier is the text the SKILL.md holds now.
 Called by `skill_gate.py`.
 """
+import functools
 import json
 import re
 import tomllib
@@ -69,9 +72,11 @@ def read_times(transcript: Path, names: list[str], files: dict[str, Path] | None
     files = files or {}
     current = current or {}
     raw = transcript.read_text(encoding="utf-8", errors="replace")
-    needles = {name: str(files[name].parent) if name in files else name for name in names}
+    needles = {name: _folder_end(files[name]) if name in files else name for name in names}
     wanted = [name for name in names if needles[name] in raw]
     loaded = {name: _loaded_pattern(name, files.get(name)) for name in wanted}
+    # no file moves while the hook runs, and a path comes back on many lines
+    same = functools.lru_cache(maxsize=None)(_same_place)
     times: dict[str, float | None] = {}
     writes: dict[str, str] = {}
     bodies: dict[str, str] = {}
@@ -110,18 +115,25 @@ def read_times(transcript: Path, names: list[str], files: dict[str, Path] | None
                     _note_read(times, name, when)
                 continue
             text = json.dumps(block, ensure_ascii=False)
-            arguments = json.dumps(block.get("input") or {}, ensure_ascii=False)
+            tool = block.get("name") if block.get("type") == "tool_use" else None
+            named = str((block.get("input") or {}).get("file_path") or "") if tool else ""
             for name in candidates:
-                if row.get("type") == "user" and loaded[name].search(text):
+                file = files.get(name)
+                if row.get("type") == "user" and (mark := loaded[name].search(text)):
+                    whole = str(block.get("text") or "")
+                    body = whole.partition("\n\n")[2] if whole.startswith(LOADED_MARK) else None
+                    if file is not None and not same(mark["folder"], file.parent) \
+                            and (body is None or not _holds_text(file, body)):
+                        continue
                     _note_read(times, name, when)
-                    if str(block.get("text") or "").startswith(LOADED_MARK):
-                        bodies[name] = block["text"].partition("\n\n")[2]
-                elif block.get("type") == "tool_use" and block.get("name") in READING_TOOLS \
-                        and _read_path(name, files.get(name)) in arguments:
-                    _note_read(times, name, when)
-                elif block.get("type") == "tool_use" and block.get("name") in WRITING_TOOLS and block.get("id") \
-                        and _read_path(name, files.get(name)) in arguments:
-                    writes[block["id"]] = name
+                    if body is not None:
+                        bodies[name] = body
+                elif tool in READING_TOOLS | WRITING_TOOLS \
+                        and (f"skills/{name}/SKILL.md" in named if file is None else same(named, file)):
+                    if tool in READING_TOOLS:
+                        _note_read(times, name, when)
+                    elif block.get("id"):
+                        writes[block["id"]] = name
     return times
 
 
@@ -169,19 +181,27 @@ def _note_read(times: dict[str, float | None], name: str, when: float | None) ->
 
 
 def _loaded_pattern(name: str, file: Path | None) -> re.Pattern[str]:
-    """The mark the harness writes when it loads the skill: its folder, or any folder ending in its name.
+    """The mark the harness writes when it loads the skill, with the `folder` it names: one that ends as the skill's
+    own does, or in its name.
 
     The name must be the folder's last part: a plugin's skill folder such as `.../tools/<name>/skills/tabs` only
     passes through it. The block is searched as JSON text, where the line break after the folder is the two characters
     `\\n`, so the folder ends at a backslash, a quote or a line break."""
-    if file is None:
-        return re.compile(re.escape(LOADED_MARK) + r"[^\n\"\\]*/" + re.escape(name) + r"(?![\w/.-])")
-    return re.compile(re.escape(LOADED_MARK) + r"\s*" + re.escape(str(file.parent)) + r"(?![\w/.-])")
+    end = f"/{name}" if file is None else _folder_end(file)
+    return re.compile(re.escape(LOADED_MARK) + r"\s*(?P<folder>[^\n\"\\]*" + re.escape(end) + r")(?![\w/.-])")
 
 
-def _read_path(name: str, file: Path | None) -> str:
-    """What a Read call's arguments must hold to count as reading the skill."""
-    return f"skills/{name}/SKILL.md" if file is None else str(file)
+def _folder_end(file: Path) -> str:
+    """How every path to the skill's folder ends, whatever the tool's own folder is called: `/skills/<name>`."""
+    return f"/{file.parent.parent.name}/{file.parent.name}"
+
+
+def _same_place(path: str, place: Path) -> bool:
+    """Whether the path leads to the place, links followed."""
+    try:
+        return Path(path).resolve() == place.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def first_bytes(path_text: str) -> bytes:

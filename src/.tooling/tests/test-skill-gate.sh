@@ -170,6 +170,23 @@ check "別の場所の同じ名前の SKILL.md と、 前方が同じ別の fold
 # 読んだ後に SKILL.md が書き換わったら、 次の当たりでもう 1 回読ませる (= 読んだ行の時刻と file の更新時刻を比べる)
 mkdir -p "${PLUGIN_DIR}"; printf '# tabs\n' > "${PLUGIN_DIR}/SKILL.md"
 touch -d 2026-11-20T10:00:00Z "${PLUGIN_DIR}/SKILL.md"
+# 道具の folder の名前が変わった後も、 古い名前の link から読んだ skill は読んだと数える (= 名前を変える前に始まった会話は古い名前で読み込む)
+ln -s client "${W}/platform/tools/old-client"
+OLD_DIR="${W}/platform/tools/old-client/skills/tabs"
+T="${W}/old-loaded.jsonl"; record "${T}" "${SPOKE}" "$(loaded_from "${OLD_DIR}")"
+OTHER_TEXT="${W}/old-other-text.jsonl"; record "${OTHER_TEXT}" "${SPOKE}" "$(loaded_from "${OLD_DIR}" | sed 's/# tabs/# another text/')"
+check "古い名前の link から呼んだ skill は読んだと数える" silent "$(hook "${T}" "${REPORT}")"
+check "link の先が同じ file なら、 読んだ時の本文が今と違っても読んだと数える" silent "$(hook "${OTHER_TEXT}" "${REPORT}")"
+OLD_READ="${W}/old-read.jsonl"; record "${OLD_READ}" "${SPOKE}" "$(read_file "${OLD_DIR}/SKILL.md")"
+check "古い名前の link から Read で読んだ SKILL.md は読んだと数える" silent "$(hook "${OLD_READ}" "${REPORT}")"
+rm "${W}/platform/tools/old-client"
+check "古い名前の link が消えた後も、 読んだ本文が今の file と同じなら読んだと数える" silent "$(hook "${T}" "${REPORT}")"
+check "link が消えて本文も違えば、 読んだと数えない" denies "$(hook "${OTHER_TEXT}" "${REPORT}")"
+mkdir -p "${OLD_DIR}"; printf '# another text\n' > "${OLD_DIR}/SKILL.md"
+check "別の道具の同じ名前の skill は、 読んだと数えない" denies "$(hook "${OTHER_TEXT}" "${REPORT}")"
+check "別の道具の同じ名前の SKILL.md を Read で読んでも、 読んだと数えない" denies "$(hook "${OLD_READ}" "${REPORT}")"
+rm -r "${W:?}/platform/tools/old-client"
+
 loaded_at() { printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"text","text":"Base directory for this skill: %s\\n\\n# tabs"}]}}' "$2" "$1"; }
 read_at() { printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s"}}]}}' "$2" "$1"; }
 edit_at() { printf '{"type":"assistant","timestamp":"%s","message":{"content":[{"type":"tool_use","id":"%s","name":"Edit","input":{"file_path":"%s"}}]}}' "$3" "$2" "$1"; }

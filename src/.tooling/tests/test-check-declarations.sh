@@ -276,6 +276,9 @@ expect "? の行は、 道具もテストも在る派生では普通の行とし
 base_build; printf '%s\n' '?work/optional.sh | tests/test-optional.sh | 持たない派生もある道具の約束' >> "${R}/.tooling/contracts.base.txt"
 printf 'x\n' > "${R}/.tooling/tests/test-optional.sh"
 expect "? の行は、 試験だけ在って道具が無ければ道具が無いと出る" '^contracts: missing \.tooling/work/optional\.sh '
+base_build; printf '%s\n' '?work/optional.toml | tests/test-optional.sh | 全派生へ降りる表の約束' >> "${R}/.tooling/contracts.base.txt"
+printf 'x = 1\n' > "${R}/.tooling/work/optional.toml"; printf '%s\n' '.tooling/work : optional.toml' > "${R}/.tooling/layout.txt"
+expect "データの file の ? の行は、 試験の無い派生では見ない" ""
 
 base_build; printf '%s\n' '?work/optional.sh | - a stand-in | 持たない派生もある道具の約束' >> "${R}/.tooling/contracts.base.txt"
 listed "a ? row with no test is not looked at (nor listed) where the tool is absent" '^contracts: 1 tools, 1 promises \(0 with no test\)'

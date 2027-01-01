@@ -7,7 +7,8 @@
 読んだ会話からタブとその子孫の分を選ぶ判定 (`uses_of_tabs`) は、`SessionUse` の持ち主のこの file に置く。
 同じ process が窓を変えて何度も読む (7 日枠の計画ごと・物差しの窓ごと) ので、会話の記録 1 本の応答の行は、file の更新時刻と大きさが
 変わらない間 `_GROUPS_BY_FILE` に覚えて、窓の絞りだけを毎回かける。次の process は disk の控えを読み、版が変わった記録だけを
-読み直す。7 日枠の行の file (`load_limit_rows`) は process の中だけで覚える。
+読み直す。7 日枠の行の file (`load_limit_rows`) は動いているタブが書き足し続けるので、更新時刻と大きさは見ずに、
+process の中で最初に読んだ行を使い続け、途中で足された行は次の process で読む。
 会話の記録の行の大半は assistant の行でないので、そうでないと言い切れる行は JSON に解析しない (`_may_be_assistant`)。
 """
 
@@ -44,8 +45,8 @@ CLIENT_PEERS_KEY = "agent_message_peers"
 #: 会話の記録 1 本の assistant の行のまとまり (`usage_rows_store.Group`) を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。
 #: process の中だけで生きる
 _GROUPS_BY_FILE: dict[str, tuple[tuple[int, int], list[usage_rows_store.Group]]] = {}
-#: 7 日枠の行の file を、読んだ時の (更新時刻 ns, 大きさ) と一緒に覚える表。process の中だけで生きる
-_LIMIT_ROWS: dict[str, tuple[tuple[int, int], list[dict]]] = {}
+#: 7 日枠の行の file の path ごとに、最初に読んだ行を覚える表。process の中だけで生きる
+_LIMIT_ROWS: dict[str, list[dict]] = {}
 
 
 @dataclass(frozen=True)
@@ -99,17 +100,13 @@ def platform_root() -> str:
 
 
 def load_limit_rows() -> list[dict]:
-    """statusline が書いた 7 日枠の行を全部返す。file が無ければ空。更新時刻と大きさが前に読んだ時と同じなら、読み直さず覚えた行を返す
-    (返す一覧は呼ぶ側が書き換えてよい写しで、行の dict は読むだけにする)。"""
+    """statusline が書いた 7 日枠の行を返す。file が無いか読めなければ空。1 つの process では最初に読めた行を返し続け、
+    後から足された行は返さないので、長く生き続ける process からは呼ばない (返す一覧は呼ぶ側が書き換えてよい写しで、
+    行の dict は読むだけにする)。"""
     path = os.path.join(platform_root(), "state", "statusline", "rate-limits.jsonl")
-    try:
-        info = os.stat(path)
-    except OSError:
-        return []
-    version = (info.st_mtime_ns, info.st_size)
     kept = _LIMIT_ROWS.get(path)
-    if kept is not None and kept[0] == version:
-        return list(kept[1])
+    if kept is not None:
+        return list(kept)
     rows: list[dict] = []
     try:
         with open(path, encoding="utf-8") as handle:
@@ -120,7 +117,7 @@ def load_limit_rows() -> list[dict]:
                     continue
     except OSError:
         return []
-    _LIMIT_ROWS[path] = (version, rows)
+    _LIMIT_ROWS[path] = rows
     return list(rows)
 
 
@@ -211,8 +208,10 @@ def load_session_uses(
         entry = table.get(session, {})
         rooted = _account_of(path, roots)
         by_account: dict[str, list[_Answer]] = defaultdict(list)
+        # 応答は 1 回の呼びで数十万になるので、分け合う口座の行は会話ごとに 1 回だけ選ぶ
+        shared_rows = [row for row in places.get(session, []) if row[1] in sharing]
         for answer in mine:
-            by_account[_account_among(sharing, rooted, places.get(session, []), answer.at)].append(answer)
+            by_account[_account_among(sharing, rooted, shared_rows, answer.at)].append(answer)
         for account, part in by_account.items():
             cost, unpriced_tokens, cost_by_model = _priced(part, prices)
             uses.append(
@@ -244,15 +243,15 @@ def _sharing_accounts(account_roots: dict[str, str]) -> set[str]:
     return {account for accounts in holders.values() if len(accounts) > 1 for account in accounts}
 
 
-def _account_among(sharing: set[str], rooted: str, rows: list[tuple[float, str]], at: float) -> str:
+def _account_among(sharing: set[str], rooted: str, shared_rows: list[tuple[float, str]], at: float) -> str:
     """応答 1 つの口座。`rooted` は記録の根の口座で、分け合っていない口座ならそれに決まる。
 
-    分け合う口座は、その会話の 7 日枠の行のうち時刻 `at` に一番近い物の口座にする。行の無い会話 (端末の画面を持たない
-    呼び出しは行を書かない) は口座を言う記録が無いので、folder の実体を持つ口座に数える。
+    分け合う口座は、`shared_rows` (その会話の 7 日枠の行のうち分け合う口座の物。時刻の順) で時刻 `at` に一番近い物の口座にする。
+    行の無い会話 (端末の画面を持たない呼び出しは行を書かない) は口座を言う記録が無いので、folder の実体を持つ口座に数える。
     """
     if rooted not in sharing:
         return rooted
-    return _nearest_account([[row for row in rows if row[1] in sharing]], at, math.inf) or rooted
+    return _nearest_account([shared_rows], at, math.inf) or rooted
 
 
 def client_peer() -> PeerChoice:

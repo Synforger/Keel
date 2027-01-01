@@ -310,9 +310,10 @@ out="$(printf '%s' "${pull}" | AGENT_TIER=tiers/P0 python3 "${RUN}" after-merge 
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
 check "merge の記録は 7 つの欄 (merge を打った階層を含む) を持つ (exit ${code}): ${line}" "$([ "${code}" -eq 0 ] && [ "${line}" = "{\"checks_wait_sec\": 42, \"merge_commit\": \"${COMMIT}\", \"pr\": 7, \"push_to_merge_sec\": 600, \"repo\": \"o/r\", \"tier\": \"tiers/P0\", \"ts\": \"2026-12-07T05:00:00Z\"}" ]; echo $?)"
 check "after-merge は何も言わず、 全部の試験を流さない: ${out}" "$([ -z "${out}" ] && [ ! -s "${FAKE_TASK_LOG}" ] && [ ! -f "${STATE}/merge-runs.jsonl" ]; echo $?)"
-out="$(printf 'garbage' | python3 "${RUN}" after-merge --repo o/r --pr 8 --commit "${COMMIT}" --checks-wait-sec 0 2>&1)"; code=$?
+out="$(printf 'garbage' | python3 "${RUN}" after-merge --repo o/r --pr 8 --commit "${COMMIT}" --checks-wait-sec 0 --passed-at 2026-12-07T04:59:50Z 2>&1)"; code=$?
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
 check "PR の JSON が読めなくても記録し、 先頭から merge までの秒は null: ${line}" "$([ "${code}" -eq 0 ] && [ "$(field "${line}" push_to_merge_sec)" = null ] && [ "$(field "${line}" pr)" = 8 ]; echo $?)"
+check "緑を読んだ時刻を渡すと passed_at の欄に書く: ${line}" "$([ "$(field "${line}" passed_at)" = '"2026-12-07T04:59:50Z"' ]; echo $?)"
 sleep 1
 check "裏で流しを起こさない (= 少し待っても、 task も merge-runs.jsonl も無い)" "$([ ! -s "${FAKE_TASK_LOG}" ] && [ ! -f "${STATE}/merge-runs.jsonl" ] && [ ! -d "${STATE}/logs" ]; echo $?)"
 printf '' | python3 "${RUN}" after-merge --repo o/r --pr 9 --commit "${COMMIT}" --checks-wait-sec 0 --visibility PRIVATE --clone "${CLONE}" >/dev/null 2>&1; code=$?

@@ -60,11 +60,12 @@ def format_time(moment: datetime) -> str:
 
 
 def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pull: dict[str, Any],
-                now: datetime, tier: str = "") -> dict[str, Any]:
+                now: datetime, tier: str = "", passed_at: str = "") -> dict[str, Any]:
     """pr-land.jsonl の 1 行。 `pull` は `gh pr view --json mergedAt,commits` の JSON (= 読めなければ空の dict)。
 
     `push_to_merge_sec` は PR の先頭の commit の時刻から merge までの秒で、 どちらかの時刻が無い時は None。
-    `ts` は merge の時刻、 無ければ `now`。 `tier` は merge を打った階層で、 渡した時だけ行に `tier` の欄を足す。"""
+    `ts` は merge の時刻、 無ければ `now`。 `tier` は merge を打った階層で、 渡した時だけ行に `tier` の欄を足す。
+    `passed_at` は着地の道具が緑を読んだ時刻で、 同じく渡した時だけ足す。"""
     merged_at = parse_time(pull.get("mergedAt"))
     commits = pull.get("commits") or []
     head = commits[-1] if commits and isinstance(commits[-1], dict) else {}
@@ -80,6 +81,8 @@ def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pul
     }
     if tier:
         record["tier"] = tier
+    if passed_at:
+        record["passed_at"] = passed_at
     return record
 
 

@@ -539,6 +539,13 @@ out="$(leftovers_of "${T}/no-owners.toml" tiers/A)"
 expect "a config without owners lists every repo" "${out}" 'alpha \| branch.*beta \| branch.*gamma \| branch'
 expect "a config without owners counts every repo" "${out}" 'leftovers: repo 3 本・branch 3'
 expect_not "a config without owners adds no note about the other tiers" "${out}" 'ほかの段'
+# 置き場を変えた repo の前の名前に残る link は、 本体と同じ repo なので数えない (= 本体の名前で 1 回だけ)。 link が本体より前に並ぶ形と後に並ぶ形
+ln -s alpha "${OWNED}/aaa-old-name"
+ln -s beta "${OWNED}/zzz-old-name"
+out="$(leftovers_of "${T}/no-owners.toml" tiers/A)"
+expect "a repo with a link at its old name is counted once" "${out}" 'leftovers: repo 3 本・branch 3'
+expect_not "a link at an old name is not listed as a repo of its own" "${out}" 'old-name'
+expect "the owner of a repo with a link at its old name still lists it" "$(leftovers_of "${T}/owners.toml" tiers/A)" 'alpha \| branch.*leftovers: repo 1 本・branch 1・ほかの段の repo 2 本'
 # 判定だけを直接呼ぶ: file にも環境にも触らないので、 作り物の path の文字列で当てる
 pure="$(LIB="$(dirname "${TOOL}")/../lib" "${PYTHON}" - <<'EOF'
 import os, sys

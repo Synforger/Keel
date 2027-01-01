@@ -32,8 +32,9 @@ def find_repos(roots: list[str]) -> list[str]:
     """root の直下の folder のうち、自分の `.git` の folder を持つ物を返す。
 
     `.worktrees` で終わる folder と、`.git` が file の folder (別の repo の worktree) は除く。同じ repo を 2 回数えないため。
+    置き場を変えた repo の前の名前に残る link も、本体が在れば除く。残すのが本体なのは、持ち主の表を本体の path で引くため。
     """
-    repos: list[str] = []
+    repos: dict[str, str] = {}
     for root in roots:
         try:
             names = sorted(os.listdir(root))
@@ -44,8 +45,10 @@ def find_repos(roots: list[str]) -> list[str]:
             if name.endswith(".worktrees") or name.startswith("."):
                 continue
             if os.path.isdir(os.path.join(path, ".git")):
-                repos.append(path)
-    return repos
+                real = os.path.realpath(path)
+                if real not in repos or not os.path.islink(path):
+                    repos[real] = path
+    return list(repos.values())
 
 
 def owner_of(repo: str, owners: dict[str, str]) -> str:

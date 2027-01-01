@@ -248,8 +248,8 @@ check "SYNC_OVERWRITE=1 は base の版で上書きする" [ "$(cat "${AGENT}/.t
 # 口を渡さない時は、 器の base の clone の origin から取る (= 書いてある既定の口の鍵が開かない機械でも通る)
 setup_git
 git -C "${BASE}" branch -M develop
-git init -q "${T}/platform/tools/agent-template"
-git -C "${T}/platform/tools/agent-template" remote add origin "${BASE}"
+git init -q "${T}/platform/tools/Keel"
+git -C "${T}/platform/tools/Keel" remote add origin "${BASE}"
 env -u BASE_REPO_URL -u BASE_REPO_PATH AGENT_PLATFORM_ROOT="${T}/platform" \
     bash "${AGENT}/.tooling/distribute/sync-from-base.sh" > "${T}/out" 2>&1
 check "口を渡さない時は、 器の base の clone の origin から clone する" grep -qF "clone ${BASE} (develop)" "${T}/out"

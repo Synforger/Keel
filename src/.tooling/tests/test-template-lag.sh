@@ -22,7 +22,7 @@ printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "${T}/git-calls
 chmod +x "${T}/bin/git"
 
 ROOT="${T}/platform"
-TEMPLATE="${ROOT}/tools/personal-template"
+TEMPLATE="${ROOT}/tools/Cubit"
 ALPHA="${ROOT}/tools/alpha"
 BETA="${ROOT}/agents/beta"
 LOCK=".tooling/repo/template-lock.txt"
@@ -73,7 +73,7 @@ expect "no repo list under the root: nothing is printed" ""
 # --- a platform without the repo template ---------------------------------------------------------
 put "${ROOT}" manifest/repos.toml '[[repo]]
 name = "personal-template"
-path = "tools/personal-template"
+path = "tools/Cubit"
 
 [[repo]]
 name = "alpha"

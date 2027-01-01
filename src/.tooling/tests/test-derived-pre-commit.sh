@@ -307,7 +307,7 @@ check "a gate already past its minute defers every selected test and still passe
 check "it names the test it did not start" has "deferred past the 60s budget: .tooling/tests/test-ok.sh"
 
 # --- staged files that are all the template version the last sync copied run nothing -----------------------------------
-TEMPLATE="${PLATFORM}/tools/agent-template"
+TEMPLATE="${PLATFORM}/tools/Keel"
 mkdir -p "${TEMPLATE}/src/.tooling"
 git -C "${TEMPLATE}" init -q -b develop
 printf '# tool a\n' > "${TEMPLATE}/src/.tooling/tool-a.sh"

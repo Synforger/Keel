@@ -71,6 +71,11 @@ answer("t17", "済にしました: personal#285  タスク  済  題  (置き場
 assistant(19, bash("t18", "for n in 287; do tabs deck log $n --what x; done"))
 answer("t18", "経緯に 1 件足しました: personal#287  タスク  進行中  題")
 assistant(20, bash("t19", "tabs deck unlink 758"))
+# 経緯の返りは 3 つの形: 番号だけ (上)・置き場の folder の後ろの括弧・行を持たない階層が書いた時の断り書きの後ろ
+assistant(21, bash("t20", "tabs deck set 288 --next-step z; tabs deck set 289 --next-step z; tabs deck set 290 --next-step z"))
+assistant(22, bash("t21", "add() { tabs deck log \"$1\" --what x; }; add 288; add 289"))
+answer("t21", "経緯に 1 件足しました: tiers/X/work/288-short-name/  (personal#288  タスク  進行中  #290 に続く行)\n"
+              "行の記録に 1 件足しました (置き場の log.md には書きません): personal#289  タスク  進行中  題")
 assistant(10, bash("t9", "python3 -c 'print(1)'  # `tabs deck log` で 1 件足す、 tabs deck done の 2 つ目 3 件"))
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     handle.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
@@ -103,16 +108,19 @@ check "a line inside a heredoc is not a command" eval '! grep -qE "^#282  " <<<"
 check "a command quoted inside another is not read" eval '! grep -qE "^#280  " <<<"${out}"'
 check "a log typed through a loop is read from its answer" row_has "#284" "経緯: 済"
 check "a done typed through a function is read from its answer" row_has "#285" "経緯: 済"
+check "a log answered with the row's folder is read from the number behind it" row_has "#288" "経緯: 済"
+check "a log on another tier's row is read from its answer" row_has "#289" "経緯: 済"
+check "a row named in the title behind a folder is still without an entry" row_has "#290" "経緯: 未"
 check "a row the answer only mentions is still without an entry" row_has "#279" "経緯: 未"
 check "an answer alone does not make a row a touched one" eval '! grep -qE "#287  " <<<"${out}"'
 check "the number unlink takes is a line's, not a row's" eval '! grep -qE "#758  " <<<"${out}"'
 check "a PR's number is not a row" lacks "#632"
 check "a PR with no space is not a row" lacks "#633"
 check "a number in a tool's answer is not a row" lacks "#999"
-check "the last line is red and names the rows without an entry" has "touched-tasks: RED (経緯が未の書いた行 6 本: 270 272 276 277 279 281)"
+check "the last line is red and names the rows without an entry" has "touched-tasks: RED (経緯が未の書いた行 7 本: 270 272 276 277 279 281 290)"
 check "red exits 1" [ "${code}" -eq 1 ]
 
-run --except 270 272 276 277 279 281
+run --except 270 272 276 277 279 281 290
 check "with the rows excepted it is green" has "touched-tasks: OK"
 check "green exits 0" [ "${code}" -eq 0 ]
 

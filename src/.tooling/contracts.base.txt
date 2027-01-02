@@ -205,6 +205,7 @@ lib/dir_lock.py                        | tests/test-dir-lock.sh              | �
 lib/dir_lock_judge.py                  | tests/test-dir-lock.sh              | 鍵の folder を待つか外すかの判定は、 pid の有無と生死と folder の古さだけで決まる
 session-end/close-push.sh              | tests/test-close-checks.sh          | add が止まった時は、 名指した path の stage を戻してから `STOPPED at add` で止まり、 ほかの名指した path を stage に残さない
 session-end/close-push.sh              | tests/test-close-checks.sh          | OK の行は、 push の後 (= upstream の無い repo では commit の後) に名指した path の `git status --porcelain` が空の時だけ出す。 差が残っていれば一覧を出して `STOPPED at verify` で止まり、 打ち直せば続きから流れる
+session-end/close_fork_tab.py          | tests/test-close-fork-tab.sh         | client の記録で `parent_id` を持ち子でないタブ (= フォーク) だけが、 自分のタブ 1 つを閉じる。 フォークでない・子が残っている・記録に無い・client が答えない時は、 何も閉じずに理由を言って 1 で終わる
 session-end/extract-artifact-index.sh  | tests/test-guard-may-write.sh      | その session が触った file と commit を、 書ける階層の journal にだけ書く
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | 索引の file は、 渡された番号 (= --nn) で、 渡されなければその日の journal の次の番号で書き、 誤った番号では書かずに止まる
 session-end/extract-artifact-index.sh  | tests/test-artifact-index-number.sh | `<journal-dir>` は名前が `journal` の folder だけを受け、 ほかの語は何も書かずに理由を出して exit 2 (= 行の番号を folder と読んで根に索引を書かない)

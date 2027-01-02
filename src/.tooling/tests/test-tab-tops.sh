@@ -63,6 +63,11 @@ top "${TAB}" "${GOOD}"
 run_check "${TAB}"
 check "a tab in the common form passes" has "ok: "
 
+echo '{"answers": {}}' > "${AGENT}/pages/design/design.json"
+run_check "${TAB}"
+check "a head with no purpose anywhere is named" has "「何のためか」にも答えが無い"
+echo '{"answers": {"purpose": {"text": "p"}}}' > "${AGENT}/pages/design/design.json"
+
 top "${TAB}" '{"updated": "yesterday", "flow": [{"name": "a"}], "done": [], "open": ["1","2","3","4","5","6","7"], "next": [{"text": "x", "href": "gone.html"}]}'
 run_check "${TAB}"
 check "a flow of too few boxes is named" has "flow (動きの図)"

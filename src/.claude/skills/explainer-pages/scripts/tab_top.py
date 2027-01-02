@@ -87,6 +87,15 @@ def _day_problem(top: dict, tier_dir: Path) -> str | None:
     return None
 
 
+def _design_purpose(pages: Path) -> str:
+    """階層の設計図の「何のためか」の答え。無ければ空。"""
+    try:
+        answers = json.loads((pages / "design" / "design.json").read_text(encoding="utf-8")).get("answers") or {}
+    except (OSError, ValueError):
+        return ""
+    return (answers.get("purpose") or {}).get("text") or ""
+
+
 def problems_of(tab_dir: Path) -> list[str]:
     """`top.json` の抜けを 1 行ずつ返す (無ければ空)。"""
     path = tab_dir / FILE_NAME
@@ -99,8 +108,8 @@ def problems_of(tab_dir: Path) -> list[str]:
     if not isinstance(top, dict):
         return [f"{FILE_NAME} が 1 つの object でない"]
     problems = _flow_problems(tab_dir, top.get("flow")) + _state_problems(tab_dir, top)
-    if not top.get("what") and not (tab_dir.parent / "design" / "design.json").is_file():
-        problems.append("what が無く、階層の設計図も無い (何をする所かが出ない)")
+    if not top.get("what") and not _design_purpose(tab_dir.parent):
+        problems.append("what が無く、階層の設計図の「何のためか」にも答えが無い (何をする所かが出ない)")
     for number in top.get("numbers") or []:
         if not isinstance(number, dict) or not number.get("label") or not number.get("value"):
             problems.append(f"numbers の 1 つに label か value が無い: {number!r}")

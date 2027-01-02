@@ -26,6 +26,14 @@
 7. git に入って NEW_PAGE_DAYS 日以内のページ (まだ commit に無く git が無視しない物も数える) は、トップページの
    リンクに `data-added="YYYY-MM-DD"` が在る。横の目次は日付の在るリンクだけを「新しく足したページ」に数えるので、
    付け忘れた新しいページは出ない。git の外のタブと、git が無視する階層のページは見ない
+8. トップページの頭の元 `top.json` が在り、決まった形で書いてある (欄と判定は tab_top.py)
+9. タブの直下に置く file は、トップページ・`top.json`・メモ (`memo` で始まる `.md`) だけにする。ほかの file は枝の folder
+   (図の元は `data/`・`src/`) に置く。git が無視する file と `.` で始まる file は見ない
+10. タブの中の全部のページのリンクが、押して開ける物を指す。ページの配信口は `pages/` の folder の下だけを出し、`.md` は出さないので、
+    file が在っても、`pages/` の外・`.md`・folder を指すリンクは開けない
+11. メモの外の文書 (`.md`) をタブの folder に置かない (配信口が出さず、どこからも開けない)
+12. 直下の枝の folder は BRANCHES_MAX 個までで、どの枝にもトップページからリンクされた物が 1 つは在る (確かめの絵だけの folder を
+    直下に並べない。検証の枝の下へまとめる)
 
 小さな検査なので、読み書きと判定を 1 file に入れている (= 規則の「役割ごとに file」から外れる理由)。
 """
@@ -35,6 +43,7 @@ import re
 import subprocess
 import sys
 import time
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
@@ -44,14 +53,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from install_toc import COMPONENT_NAME, SCRIPT_TAG, SOURCE, component_path_from, is_build_source, pages_in  # noqa: E402
 # install_toc puts .tooling/startup on the import path (through toc_list)
 from pages_orphans import DESIGN_FOLDER  # noqa: E402
+import tab_top  # noqa: E402
 
 HREF_PATTERN = re.compile(r'href="([^"]+)"')
 # HTML のコメントの中 (雛形の書き方の例など) はリンクにも読み込みにも数えない
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 MEMO_PATH_PATTERN = re.compile(r"`(~/[^`]+?\.(?:html|md|pdf|pptx|docx|xlsx|png|svg))`")
-SKIPPED_PREFIXES = ("#", "http://", "https://", "mailto:", "data:")
+SKIPPED_PREFIXES = ("#", "http://", "https://", "mailto:", "data:", "javascript:")
 # 枝の folder に数えない、タブの直下の folder (図の元のデータと、作り直す script)
 NOT_BRANCHES = ("data", "src")
+# タブの直下に置いてよい file (メモは MEMO_FILE の形の名前)
+TOP_FILES = ("index.html", tab_top.FILE_NAME)
+MEMO_FILE = re.compile(r"^memo(\..+)?\.md$")
+DOCUMENT_SUFFIX = ".md"
+# 直下の枝の folder の上限 (左の一覧を送らずに 1 画面で読める数)
+BRANCHES_MAX = 8
+# リンクを数えない所 (script が組む文字列の中の href と、コメントの中の例)
+NOT_LINK_BLOCKS = re.compile(r"<!--.*?-->|<script\b.*?</script\s*>", re.DOTALL | re.IGNORECASE)
 # 横の目次 (toc-sidebar.js の PAGES_MARK) と同じ印
 PAGES_MARK = "data-toc-pages"
 # 階層の `pages/` の folder の名前 (タブの folder はその下の `<タブの id>/`)
@@ -198,6 +216,56 @@ def branches_of(tab_dir: Path) -> list[str]:
                   if d.is_dir() and d.name not in NOT_BRANCHES and not d.name.startswith(("_", ".")))
 
 
+def loose_files(tab_dir: Path) -> list[str]:
+    """タブの直下に置いてはいけない file の名前 (説明のページは「枝の外のページ」が、文書は「開けない文書」が名指すので除く)。"""
+    names = [each.name for each in sorted(tab_dir.iterdir())
+             if each.is_file() and not each.name.startswith(".") and each.suffix != ".html"
+             and each.name not in TOP_FILES and each.suffix != DOCUMENT_SUFFIX]
+    ignored = set(_git_lines(tab_dir, "ls-files", "--others", "--ignored", "--exclude-standard", "--", *names) or []) if names else set()
+    return [name for name in names if name not in ignored]
+
+
+def unserved_documents(tab_dir: Path) -> list[str]:
+    """タブの folder の中の、メモでも図の元でもない文書。"""
+    return [str(each.relative_to(tab_dir)) for each in sorted(tab_dir.rglob(f"*{DOCUMENT_SUFFIX}"))
+            if not {"_archive", *NOT_BRANCHES} & set(each.relative_to(tab_dir).parts)
+            and not (each.parent == tab_dir and MEMO_FILE.match(each.name))]
+
+
+def branch_problems(tab_dir: Path, targets: set[Path]) -> list[str]:
+    """直下の枝の多すぎと、トップページから何も辿れない枝。"""
+    branches = branches_of(tab_dir)
+    empty = [name for name in branches if not any(each.is_relative_to((tab_dir / name).resolve()) for each in targets)]
+    problems = [f"直下の枝が {len(branches)} 個 ({BRANCHES_MAX} 個まで。中身の種類でまとめる)"] if len(branches) > BRANCHES_MAX else []
+    if empty:
+        problems.append(f"トップページから何も辿れない枝 {len(empty)} 個: {'・'.join(empty)}")
+    return problems
+
+
+def _why_not_opened(target: Path) -> str | None:
+    """押しても開けないリンクの先の理由。開ける物は None。"""
+    if not target.exists():
+        return "先が無い"
+    if target.is_dir():
+        return "folder を指す (中の index.html まで書く)"
+    if TIER_PAGES_NAME not in target.parts:
+        return "pages/ の外で、配信口が出さない"
+    return "配信口が .md を出さない" if target.suffix == DOCUMENT_SUFFIX else None
+
+
+def dead_links(tab_dir: Path, index_path: Path, pages: list[Path]) -> list[str]:
+    """タブの中のページの、押しても開けないリンク。トップページの「先が無い」は linked_targets が名指すので除く。"""
+    problems = []
+    for page in pages:
+        text = NOT_LINK_BLOCKS.sub("", page.read_text(encoding="utf-8", errors="replace"))
+        for href in dict.fromkeys(unescape(each) for each in HREF_PATTERN.findall(text)):
+            target = _target_of(page, href.split("?", 1)[0]) if "{" not in href else None
+            why = _why_not_opened(target) if target is not None else None
+            if why and not (page == index_path and not target.exists()):
+                problems.append(f"開けないリンク: {page.relative_to(tab_dir)} の {href} ({why})")
+    return problems
+
+
 def check(tab_dir: Path) -> list[str]:
     """抜けを 1 行ずつの文で返す (= 無ければ空の並び)。"""
     # `.` で渡されても階層の `_common/` を 1 つ上に辿れるように、絶対の path にしてから見る
@@ -225,6 +293,11 @@ def check(tab_dir: Path) -> list[str]:
         for page in sorted(tab_dir.glob("*.html")):
             if page.name != index_path.name:
                 problems.append(f"枝の外のページ: {page.name} (枝の folder を持つタブは、ページを全部枝の中に置く)")
+    problems.extend(tab_top.problems_of(tab_dir))
+    problems.extend(f"直下に置かない file: {name} (枝の folder へ移してトップからリンクする)" for name in loose_files(tab_dir))
+    problems.extend(f"開けない文書: {name} (調べは research/ か work/ へ移し、見せる物は html のページにする)" for name in unserved_documents(tab_dir))
+    problems.extend(branch_problems(tab_dir, targets))
+    problems.extend(dead_links(tab_dir, index_path, pages))
     problems.extend(undated_new_pages(tab_dir, index_path, pages, time.time()))
     for page in pages:
         expected_src = component_path_from(page)

@@ -467,6 +467,13 @@ step_pages_orphans() {
     fi
 }
 
+step_tab_tops() {
+    # 起動した階層のタブのトップページ (= メモから開くページ) が決まった形か (= 頭の中身・設計図・直下・link。判定は tab_tops.py)
+    if [ -f .tooling/startup/tab_tops.py ]; then
+        python3 .tooling/startup/tab_tops.py
+    fi
+}
+
 step_page_list() {
     # 起動した階層の pages/_toc.json (= 説明のページの横の目次の木の出どころ。git に載せない生成物) を黙って書き直し、
     # 失敗した時だけ 1 行出す

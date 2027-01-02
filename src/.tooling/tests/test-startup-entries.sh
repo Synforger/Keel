@@ -79,6 +79,7 @@ stub_py startup/startup_size.py 'print("startup_size: ok stand-in")'
 stub_py startup/tab_health.py 'print("tab_health: ok")'
 stub_py startup/ticket_stays.py 'print("ticket_stays: none")'
 stub_py startup/plans_stale.py 'print("plans_stale: 0")'
+stub_py startup/tab_tops.py 'print("tab_tops: 0")'
 stub_py startup/pages_orphans.py 'import os
 print("pages_orphans: 2 (雛形だけ 2: ses_a ses_b)" if os.environ.get("STUB_RED") else "pages_orphans: 0")'
 stub_py startup/tool_actions.py 'print("tool_actions(stand-in): ok")'
@@ -136,7 +137,7 @@ START_ROWS=('^PC: ' '^load: ' '^operator_deck: ' '^remote_sync: ' '^pending_appr
 RESIDENT_ROWS=('^weekly_audit: ' '^git_guard: ' '^agent_guard: ' '^claude_settings: ' '^anon_words: ' '^model_pin: ' '^claude_code: '
     '^clone_deploy(' '^platform_check: ' '^template_lag(' '^tab_health: ' '^ticket_stays: ' '^same_login: ' '^tool_actions(' '^dep_audit(' '^merge_runs('
     '^ci_speed(' '^peer(' '^unchecked_repos: ' '^loft_pages: ' '^local_watch: ' '^plan_budget(')
-CLOSE_ROWS=('^leftovers: ' '^children: ' '^deck: ' '^deck_to_settle: ' '^plans_stale: ' '^pages_orphans: ' '^parent_hands: ' '^tier_watch: ' '^stale_rules: '
+CLOSE_ROWS=('^leftovers: ' '^children: ' '^deck: ' '^deck_to_settle: ' '^plans_stale: ' '^pages_orphans: ' '^tab_tops: ' '^parent_hands: ' '^tier_watch: ' '^stale_rules: '
     '^docs-check: ' '^others: company_terms ' '^rule_hits: ' '^question_marks: ')
 AGGREGATE_ROWS=('^fixed_cost: ' '^startup_size: ' '^compacted_first: ')
 

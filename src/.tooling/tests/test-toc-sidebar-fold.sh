@@ -11,6 +11,8 @@
 # Then the design page: a tier without pages/design/index.html shows nothing of it; once the file is there, a tab page
 # and the tier's top get the row that leads to it (the top also a link after its h1), and the design page and a page
 # under design/detail/ have that row as their current page, without being shown as a tab.
+# Last, the head of a tab's top page (pages/_common/tab-top.js, loaded by the sidebar): it shows what top.json and the
+# tier's list hold, says so where a tab wrote nothing, and is on no other page.
 # Skipped, saying so, when no Chrome is installed.
 #
 #   bash .tooling/tests/test-toc-sidebar-fold.sh   (called by the template's `task ci`)
@@ -60,6 +62,7 @@ WEB="${T}/web"
 PAGES="${WEB}/agent/pages"
 mkdir -p "${PAGES}/_common"
 cp "${COMPONENT}" "${PAGES}/_common/toc-sidebar.js"
+cp "${ROOT}/pages/_common/tab-top.js" "${PAGES}/_common/tab-top.js"
 cat > "${PAGES}/_common/probe.js" <<'JS'
 /* Writes what the sidebar built into the page: its branches (name, fold mark, open or folded) and the new-page list. */
 (function () {
@@ -80,7 +83,11 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
     var design = nav.querySelector(".tsb-design > ol > li > a");
     var entry = document.querySelector("main h1 + .tsb-design-entry a");
     var crumbs = document.querySelector(".tsb-crumbs");
+    var top = document.querySelector("main .tt");
+    var texts = function (selector) { return [].map.call(top.querySelectorAll(selector), function (node) { return node.textContent; }); };
     return {
+      top: top ? { what: texts(".tt-what")[0], flow: texts(".tt-box b"), columns: texts(".tt-col"),
+                   design: texts(".tt-design span")[0] || null, numbers: texts(".tt-numbers b") } : null,
       design: design ? { label: design.textContent, href: design.getAttribute("href").replace(/^.*\/pages\//, ""),
                          top: nav.firstElementChild === design.closest(".tsb-design"),
                          here: design.classList.contains("tsb-here"),
@@ -245,6 +252,46 @@ check "without _toc.json the folders still carry a fold mark" "True" \
     "$(value "${T}/nolist.json" '{"model", "verify"} <= {b["name"] for b in d["branches"] if b["twist"]}')"
 check "without _toc.json only the folder that holds the current page starts open" \
     "['model']" "$(value "${T}/nolist.json" '[b["name"] for b in d["branches"] if b["name"] in ("model", "verify") and b["expanded"] == "true"]')"
+
+# --- the head of a tab's top page ------------------------------------------------------------------
+cat > "${PAGES}/_toc.json" <<'JSON'
+{"title": "Fixture tier", "design": {"purpose": "the purpose on the design page", "answer_count": 4}, "tabs": []}
+JSON
+cat > "${PAGES}/ses_tab/top.json" <<'JSON'
+{"updated": "2027-01-01", "flow": [{"name": "in"}, {"name": "work", "note": "x"}, {"name": "out", "href": "e.html"}],
+ "numbers": [{"label": "pages", "value": "5"}], "done": ["one", {"text": "two", "href": "e.html"}], "open": [], "next": ["three"]}
+JSON
+probe c ses_tab/index.html > "${T}/top.json"
+check "the head takes the purpose from the tier's design page" "the purpose on the design page" "$(value "${T}/top.json" 'd["top"]["what"]')"
+check "the head draws the boxes of the flow in order" "['in', 'work', 'out']" "$(value "${T}/top.json" 'd["top"]["flow"]')"
+check "the head shows done, not yet and next, and says so where nothing is written" \
+    "['できたonetwo', 'まだまだ書かれていません', '次three']" "$(value "${T}/top.json" 'd["top"]["columns"]')"
+check "the head shows the numbers" "['5']" "$(value "${T}/top.json" 'd["top"]["numbers"]')"
+check "the head leads to the design page" "True" "$(value "${T}/top.json" '"4 の問い" in d["top"]["design"]')"
+probe c ses_other/index.html > "${T}/top-empty.json"
+check "a tab that wrote no top.json still gets the head" "True" "$(value "${T}/top-empty.json" 'd["top"]["columns"][0].endswith("まだ書かれていません")')"
+probe c ses_tab/e.html > "${T}/top-none.json"
+check "a page that is not a tab's top has no head" "None" "$(value "${T}/top-none.json" 'd["top"]')"
+
+# --- the head of a tab's top page ------------------------------------------------------------------
+cat > "${PAGES}/_toc.json" <<'JSON'
+{"title": "Fixture tier", "design": {"purpose": "the purpose on the design page", "answer_count": 4}, "tabs": []}
+JSON
+cat > "${PAGES}/ses_tab/top.json" <<'JSON'
+{"updated": "2027-01-01", "flow": [{"name": "in"}, {"name": "work", "note": "x"}, {"name": "out", "href": "e.html"}],
+ "numbers": [{"label": "pages", "value": "5"}], "done": ["one", {"text": "two", "href": "e.html"}], "open": [], "next": ["three"]}
+JSON
+probe c ses_tab/index.html > "${T}/top.json"
+check "the head takes the purpose from the tier's design page" "the purpose on the design page" "$(value "${T}/top.json" 'd["top"]["what"]')"
+check "the head draws the boxes of the flow in order" "['in', 'work', 'out']" "$(value "${T}/top.json" 'd["top"]["flow"]')"
+check "the head shows done, not yet and next, and says so where nothing is written" \
+    "['できたonetwo', 'まだまだ書かれていません', '次three']" "$(value "${T}/top.json" 'd["top"]["columns"]')"
+check "the head shows the numbers" "['5']" "$(value "${T}/top.json" 'd["top"]["numbers"]')"
+check "the head leads to the design page" "True" "$(value "${T}/top.json" '"4 の問い" in d["top"]["design"]')"
+probe c ses_other/index.html > "${T}/top-empty.json"
+check "a tab that wrote no top.json still gets the head" "True" "$(value "${T}/top-empty.json" 'd["top"]["columns"][0].endswith("まだ書かれていません")')"
+probe c ses_tab/e.html > "${T}/top-none.json"
+check "a page that is not a tab's top has no head" "None" "$(value "${T}/top-none.json" 'd["top"]')"
 
 [ "${fail}" -eq 0 ] || true
 echo "test-toc-sidebar-fold: ${pass} passed, ${fail} failed"

@@ -40,6 +40,11 @@ page() {
     mkdir -p "$(dirname "$1")"
     printf '<html><body>\n<main><h1>t</h1>%s</main>\n</body></html>\n' "${2:-}" > "$1"
 }
+# トップページの頭の元 (= 決まった形の top.json。 この試験が見るのは path と link だけ): <タブの folder>
+head_of() {
+    mkdir -p "$1"
+    printf '%s\n' '{"updated": "2026-01-02", "what": "w", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}' > "$1/top.json"
+}
 # 題の在るページ 1 本を書く: <path> <題>
 titled() {
     mkdir -p "$(dirname "$1")"
@@ -53,6 +58,7 @@ loaded() { sed -n 's/.*<script src="\([^"]*toc-sidebar.js\)".*/\1/p' "$1"; }
 # 作り物の根: 根・プロジェクト P・P の下のサブプロジェクト S。 タブは階層ごとに 1 つ、 P のタブは枝を 2 段まで持つ
 mkdir -p "${AGENT}/.claude/skills/explainer-pages/scripts" "${AGENT}/pages/_common"
 cp "${SKILL_SCRIPTS}/install_toc.py" "${SKILL_SCRIPTS}/check-tab-links.py" "${SKILL_SCRIPTS}/toc_list.py" "${SKILL_SCRIPTS}/toc_order.py" \
+    "${SKILL_SCRIPTS}/tab_top.py" \
     "${AGENT}/.claude/skills/explainer-pages/scripts/"
 mkdir -p "${AGENT}/.tooling/startup" "${AGENT}/.tooling/lib"
 cp "${SRC}/.tooling/startup/pages_orphans.py" "${AGENT}/.tooling/startup/"
@@ -75,6 +81,9 @@ page "${P_PAGES}/ses_tab/model/a.html"
 page "${P_PAGES}/ses_tab/model/deep/c.html"
 page "${S_PAGES}/ses_sub/index.html" '<a href="branch/b.html">b</a>'
 page "${S_PAGES}/ses_sub/branch/b.html"
+head_of "${ROOT_PAGES}/ses_root"
+head_of "${P_PAGES}/ses_tab"
+head_of "${S_PAGES}/ses_sub"
 # 組み立ての元 (= src/ の下と、 名前に template を含む物) は触らない
 page "${P_PAGES}/ses_tab/src/build.html"
 page "${P_PAGES}/ses_tab/model/chart-template.html"
@@ -164,7 +173,7 @@ mkdir -p "${ROOT_PAGES}/_template-tab"
 cp "${SRC}/pages/_template-tab/index.html" "${ROOT_PAGES}/_template-tab/index.html"
 page "${S_PAGES}/index.html"
 filled() { # <階層の pages> <pages_root の値>
-    mkdir -p "$1/ses_new"
+    head_of "$1/ses_new"
     sed -e "s#{{pages_root}}#$2#g" -e "s#{{title}}#t#g" -e "s#{{tier}}#x#g" "${SRC}/pages/_template-tab/index.html" > "$1/ses_new/index.html"
     python3 -I "${CHECK}" "$1/ses_new" 2>&1
     echo "exit $?"
@@ -187,6 +196,7 @@ tgit init -q && tgit add vision.md && tgit commit -q -m init && tgit worktree ad
 WT_TAB="${OWN}/_wt/child/pages/ses_child"
 page "${WT_TAB}/index.html" '<a href="model/a.html" data-added="2026-01-02">a</a>'
 page "${WT_TAB}/model/a.html"
+head_of "${WT_TAB}"
 python3 -I "${INSTALL}" "${WT_TAB}" > /dev/null 2>&1
 check "install: 作業木のタブのトップは merge の後の場所から数える" "../../../../pages/_common/toc-sidebar.js" "$(loaded "${WT_TAB}/index.html")"
 check "install: 作業木のタブの枝も merge の後の場所から数える" "../../../../../pages/_common/toc-sidebar.js" "$(loaded "${WT_TAB}/model/a.html")"

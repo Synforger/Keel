@@ -22,7 +22,7 @@ echo "===== close checks ($(date '+%Y-%m-%d %H:%M:%S')) ====="
 
 AGGREGATE_STEPS=$(python3 .tooling/startup/aggregate_due.py --root "$ROOT")
 # shellcheck disable=SC2086  # 集計の手の名前は空白で区切って 1 行に出る
-run_steps leftovers children deck plans_stale pages_orphans page_list parent_hands tier_local stale_rules tree_checks \
+run_steps leftovers children deck plans_stale pages_orphans tab_tops page_list parent_hands tier_local stale_rules tree_checks \
     company_terms rule_hits question_marks $AGGREGATE_STEPS
 
 python3 .tooling/startup/route_by_owner.py --root "$ROOT" "${STEP_FILES[@]}" | tee "$TMPD/status"

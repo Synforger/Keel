@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """merge した repo が、 器の取り込み (`platform update`) が追う道具かを、 器の設定から読む。
 
-呼ぶのは `work/pr-land.sh` (= merge の直後に、 その機械の取り込みを 1 回すぐ起こすかを決めるため)。
+呼ぶのは `work/pr-land.sh` (= merge の直後に、 その機械の取り込みを 1 回すぐ起こすかを決めるためと、 検査を待つ間に動いた base へ
+PR を追いつかせるかを決めるため)。
 追う道具とは、 次の 4 つが揃う物。
 - 器の設定 (= `<根>/manifest/repos.toml` に `<根>/config/platform/repos.toml` を重ねた物。 同じ name は後者が欄ごとに上書き) に、
   `url` の末尾の repo の名前 (= `.git` を外した物) が merge した repo の名前と同じ道具が在る
@@ -9,8 +10,9 @@
 - その道具の `auto_update` が true で、 `freeze` が無い (= `platform update` が動かす道具だけ)
 - その道具の `branch` が merge した base と同じ
 
-  python3 .tooling/lib/platform_tool.py --root <器の根> --repo <repo の名前> --base <merge した base の branch>
-      (= 追う道具なら、 道具の名前を 1 行出して 0。 追わない・読めない時は、 理由を 1 行出して 1)
+  python3 .tooling/lib/platform_tool.py --root <器の根> --repo <repo の名前> --base <merge した base の branch> [--waits-for-ci]
+      (= 追う道具なら、 道具の名前を 1 行出して 0。 追わない・読めない時は、 理由を 1 行出して 1。
+       `--waits-for-ci` は、 取り込みが Actions の緑を待つ道具 (= `require_ci`) の時だけ 0 にする)
 
 読めない設定は理由つきで 1 を返す (= 起こさない側に倒す。 起こしそびれは次の定期の取り込みが拾う)。 試験は tests/test-pr-land.sh。
 """
@@ -48,8 +50,10 @@ def repo_name_of(url: str) -> str:
     return re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
 
 
-def tracked_tool(root: Path, repo: str, base: str) -> str:
-    """`repo` が `base` を追う道具なら道具の名前を返し、 そうでなければ NotTracked を上げる。"""
+def tracked_tool(root: Path, repo: str, base: str, *, waits_for_ci: bool = False) -> str:
+    """`repo` が `base` を追う道具なら道具の名前を返し、 そうでなければ NotTracked を上げる。
+
+    `waits_for_ci` の時は、 取り込みが Actions の緑を待たない道具も NotTracked にする。"""
     try:
         entries = merged_entries(root / "manifest" / "repos.toml", root / "config" / "platform" / "repos.toml")
     except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
@@ -66,6 +70,8 @@ def tracked_tool(root: Path, repo: str, base: str) -> str:
             raise NotTracked(f"{entry['name']} is not auto-updated")
         if entry.get("branch") != base:
             raise NotTracked(f"{entry['name']} follows {entry.get('branch')}, not {base}")
+        if waits_for_ci and not entry.get("require_ci", False):
+            raise NotTracked(f"{entry['name']} is taken in without waiting for its checks")
         return entry["name"]
     raise NotTracked(f"{repo} is not a tool of the platform")
 
@@ -75,9 +81,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--base", required=True)
+    parser.add_argument("--waits-for-ci", action="store_true")
     arguments = parser.parse_args(argv)
     try:
-        print(tracked_tool(arguments.root, arguments.repo, arguments.base))
+        print(tracked_tool(arguments.root, arguments.repo, arguments.base, waits_for_ci=arguments.waits_for_ci))
     except NotTracked as reason:
         print(reason)
         return 1

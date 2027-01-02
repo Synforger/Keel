@@ -39,6 +39,12 @@
 #   1a. 検査を待つ前に、 題が fix の PR が既に在る試験の期待の行を消すか書き換えていないかを見る。 していて、 本文に
 #      `Expectation-change: <どこで決まったか、 または元の期待が誤りだった訳>` の行が無ければ止まる (= 判定は lib/expectation_change.py)。
 #      差分を読めない時も、 その行が無ければ止まる
+#   1b. 待つ間に base が動き、 今の検査が base の最後の動きより前に作られた物なら、 GitHub に base を PR へ merge させ (update-branch)、
+#      新しい先頭の検査だけを待つ (= 置いて行かれたまま merge すると、 器の取り込みが base の検査をもう 1 回待つ)。 した時は
+#      `pr-land: #<n> <base> moved during the wait, ...` と言う。 判定と頼みは lib/pr_catch_up.py。 するのは、 取り込みが Actions の緑を待つ
+#      器の道具だけで、 MAX_CATCH_UPS 回まで。 検査が通った後の動きでは、 今の先頭のまま merge する (= 着く時刻が同じ)。 衝突・fork・
+#      GitHub が断った時は 1 行言って今の検査を待ち続け、 外から動いた先頭は今までどおり merge せずに止まる。 --match-head (= 呼んだ側が
+#      読んだ先頭だけを入れる) と --author-email (= 足される commit に口座の住所が載りうる) の時はしない
 #   2. merge して、 PR の状態が MERGED になったのを読んで確かめる。 なっていなければ、 gh が最後に出した 1 行を
 #      添えて止まる。 merge は REST の口へ PR の先頭の sha を付けて 1 回だけ頼む (= `gh pr merge` は頼む前に PR を読み直すので、
 #      緑の後の待ちが伸びる。 GitHub の側に処理中の merge が残っている時に「Merge already in progress」 と断られるのも、 その口だけ)。
@@ -319,6 +325,53 @@ were_read() {
     done
 }
 HEAD_ASKS=(head_runs head_statuses head_now)
+# 今待っている先頭に付いた、 落ちたか打ち切られた検査の数 (= 読めなければ 1 で返る)。 追いつかせると GitHub は前の先頭の検査を
+# 打ち切り、 `gh pr checks` はしばらくその結果を返すので、 先頭の sha で確かめてから落ちたと読む
+failures_on_pinned() {
+    local runs statuses
+    runs="$(ask_gh api "repos/{owner}/{repo}/commits/${pinned}/check-runs" \
+        -q '[.check_runs[] | select(.conclusion | IN("failure", "cancelled", "timed_out", "action_required", "startup_failure"))] | length')" || return 1
+    statuses="$(ask_gh api "repos/{owner}/{repo}/commits/${pinned}/status" \
+        -q '[.statuses[] | select(.state | IN("failure", "error"))] | length')" || return 1
+    [ -z "${runs}${statuses}" ] || echo $((${runs:-0} + ${statuses:-0}))
+}
+stop_moved() {  # stop_moved <今の先頭の sha>
+    stop "the head of #${pr} moved from ${pinned:0:7} to ${1:0:7} during the wait (not merged).
+  Run pr-land again to await the checks of the new head"
+}
+# 待つ間に base が動いた PR を追いつかせる (= 冒頭の 1b)。 base が動き続けても必ず終わるよう、 回数に上限を置く
+MAX_CATCH_UPS=2
+catch_ups_left=0
+own_head=""      # 最初に追いつかせる前の先頭 (= 追いつかせていなければ空)
+head_since=0     # 今の先頭を待ち始めた時の waited
+next_look=0
+if [ -z "${named}${author}" ] && python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/platform_tool.py" --root "${PLATFORM_ROOT}" \
+        --repo "${slug##*/}" --base "${base}" --waits-for-ci >/dev/null 2>&1; then
+    catch_ups_left="${MAX_CATCH_UPS}"
+fi
+look_interval() {   # base の動きを見る間隔の秒 (= 1 回で gh を 1〜2 回呼ぶので、 検査の見回りより空ける)
+    if [ -n "${PR_LAND_INTERVAL:-}" ]; then echo "${PR_LAND_INTERVAL}"
+    elif [ "${waited}" -lt "${EARLY_SEC}" ]; then echo 15
+    elif [ "${waited}" -lt "${MID_SEC}" ]; then echo 30
+    else echo 120; fi
+}
+look_at_base() {
+    local said new_head
+    said="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/pr_catch_up.py" --pr "${pr}" --base "${base}" --head "${pinned}" -- "${GH[@]}")"
+    case "${said}" in
+        "caught-up "*)
+            new_head="${said#caught-up }"
+            echo "pr-land: #${pr} ${base} moved during the wait, so it was merged into the PR (${pinned:0:7} -> ${new_head:0:7}); awaiting the checks of the new head"
+            own_head="${own_head:-${pinned}}"; pinned="${new_head}"
+            catch_ups_left=$((catch_ups_left - 1)); skipped_looks=0
+            head_since="${waited}"; wait_until=$((waited + TIMEOUT)) ;;
+        "refused "*)
+            catch_ups_left=0
+            echo "pr-land: #${pr} ${base} moved during the wait and could not be merged into the PR (${said#refused }); awaiting the checks it has" ;;
+        moved) stop_moved "$(head_now)" ;;
+    esac
+    next_look=$((waited + $(look_interval)))
+}
 # run が 1 本も来ない・PR の側の run が来ない、と読むまでの秒
 RUNS_REGISTER_SEC=60
 # PR の先頭の run の姿 (= some: 走っている物か、 飛ばされたのではない物が在る・1 本も無い / pull: 全部が飛ばされて終わり、 PR の側の run が在る /
@@ -347,6 +400,7 @@ if [ "${workflows}" = "0" ]; then
     no_check_comes && waiting=0
 fi
 waited=0
+wait_until="${TIMEOUT}"   # 待ちを切る時の waited (= 追いつかせた時は、 新しい検査のために延ばす)
 wait_started="$(now_sec)"
 checks_wait_sec=""
 passed_at=""     # 緑を読んだ時刻 (= 緑から merge までの秒を、 見つけるまでと頼んでからに分けるため。 検査を待たない merge では空)
@@ -382,7 +436,7 @@ else:
     skipped_only=""
     [ "${verdict}" = skipped ] && { skipped_only=1; verdict="pending"; }
     # private の repo では、 workflow が自分を飛ばすと、 走る検査は待っても来ない (= 公開の repo は Actions の結果で判定するので待つ)
-    if [ -n "${skipped_only}" ] && [ "${visibility}" = PRIVATE ] && every_run_skipped "${waited}"; then
+    if [ -n "${skipped_only}" ] && [ "${visibility}" = PRIVATE ] && every_run_skipped "$((waited - head_since))"; then
         skipped_looks=$((skipped_looks + 1))
         if [ "${skipped_looks}" -ge "${SKIPPED_LOOKS}" ]; then
             echo "pr-land: #${pr} no check ran: this private repo skips every workflow run on its head; its check is the task ci run before the merge"
@@ -413,7 +467,11 @@ else:
                     echo "pr-land: #${pr} checks passed (${verdict#pass }) after ${checks_wait_sec}s"; break
                 fi
             fi ;;
-        fail*) stop "a check failed on #${pr}: ${verdict#fail } after $(elapsed_sec)s (not merged)" ;;
+        fail*)
+            failed=1
+            if [ -n "${own_head}" ] && ! failed="$(failures_on_pinned)"; then verdict="unread"
+            elif [ "${failed:-1}" = 0 ]; then verdict="pending"
+            else stop "a check failed on #${pr}: ${verdict#fail } after $(elapsed_sec)s (not merged)"; fi ;;
     esac
     # 読めない token は待っても読めない (= 「検査なし」 として上限まで待たない)
     if [ "${verdict}" = unread ] && grep -q "Resource not accessible" "${gh_err}"; then
@@ -430,7 +488,7 @@ else:
         listening="$(listening_workflows)"
         [ "${listening}" = "0" ] && no_check_comes && break
     fi
-    if [ "${waited}" -ge "${TIMEOUT}" ]; then
+    if [ "${waited}" -ge "${wait_until}" ]; then
         [ "${verdict}" = unread ] && stop "gh could not read the checks of #${pr} in ${TIMEOUT}s (not merged): $(last_error_line "$(cat "${gh_err}")")"
         [ -n "${skipped_only}" ] && stop "only skipped checks were reported on #${pr} in ${TIMEOUT}s, and none that ran (not merged)"
         # 衝突のある PR には GitHub が pull_request の run を立てない (= Actions の切り替えでは直らない)
@@ -447,6 +505,8 @@ else:
   then the same with '-F enabled=true' and the allowed_actions it had), then push to the PR again"
         stop "the checks on #${pr} did not finish in ${TIMEOUT}s (not merged)"
     fi
+    # 検査が全部通って run の片付けだけが残る時は、 もう緑なので見ない
+    if [ "${catch_ups_left}" -gt 0 ] && [ -z "${runs_left}" ] && [ "${waited}" -ge "${next_look}" ]; then look_at_base; fi
     pause="$(pause_sec "${waited}" "${verdict}" "$([ -n "${runs_left}" ] || { [ -n "${skipped_only}" ] && [ "${visibility}" = PRIVATE ]; } && echo 2 || echo 1)")"
     if [ -n "${runs_left}" ] && [ "${verdict}" = pending ] && [ "${QUICK_ROUNDS}" -gt 0 ] && [ -z "${PR_LAND_INTERVAL:-}" ]; then
         pause=1; QUICK_ROUNDS=$((QUICK_ROUNDS - 1))
@@ -465,8 +525,7 @@ read_state() {
     [ "${commit:-}" = "-" ] && commit=""
 }
 [ -n "${now}" ] || now="$(head_now)"     # 検査を待たずに来た時と、 緑の後に読めなかった時
-[ "${now}" = "${pinned}" ] || stop "the head of #${pr} moved from ${pinned:0:7} to ${now:0:7} during the wait (not merged).
-  Run pr-land again to await the checks of the new head"
+[ "${now}" = "${pinned}" ] || stop_moved "${now}"
 # 元の branch は、 どちらの口でも merge の後に remove_merged_branch が消す
 if [ -n "${author}" ]; then   # REST の merge は author を決められない
     merge_args=(pr merge "${pr}" "${how}" --match-head-commit "${pinned}" --author-email "${author}")
@@ -670,7 +729,7 @@ remove_merged_branch() {
 record_merge() {
     "${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
         | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
-            --repo "${slug}" --checks-wait-sec "${checks_wait_sec}" ${passed_at:+--passed-at "${passed_at}"}
+            --repo "${slug}" --checks-wait-sec "${checks_wait_sec}" ${passed_at:+--passed-at "${passed_at}"} ${own_head:+--own-head "${own_head}"}
 }
 
 # 起こしは merge を確かめた行の直後に打ち、 branch の掃除と merge の記録は起こしの後に回す (= 起こしは、 それらの結果を使わない)。

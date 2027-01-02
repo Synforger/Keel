@@ -314,14 +314,6 @@ out="$(printf 'garbage' | python3 "${RUN}" after-merge --repo o/r --pr 8 --commi
 line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
 check "PR の JSON が読めなくても記録し、 先頭から merge までの秒は null: ${line}" "$([ "${code}" -eq 0 ] && [ "$(field "${line}" push_to_merge_sec)" = null ] && [ "$(field "${line}" pr)" = 8 ]; echo $?)"
 check "緑を読んだ時刻を渡すと passed_at の欄に書く: ${line}" "$([ "$(field "${line}" passed_at)" = '"2026-12-07T04:59:50Z"' ]; echo $?)"
-# 着地の道具が PR を base へ追いつかせた時: 道具が足した commit でなく、 その前の先頭から数える
-caught='{"mergedAt":"2026-12-07T05:00:00Z","commits":[{"oid":"own1","committedDate":"2026-12-07T04:50:00Z"},{"oid":"added","committedDate":"2026-12-07T04:58:00Z"}]}'
-printf '%s' "${caught}" | python3 "${RUN}" after-merge --repo o/r --pr 14 --commit "${COMMIT}" --checks-wait-sec 1 --own-head own1 >/dev/null 2>&1
-line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
-check "追いつかせた PR は、 その前の先頭から merge までの秒を書く: ${line}" "$([ "$(field "${line}" push_to_merge_sec)" = 600 ] && [ "$(field "${line}" caught_up)" = true ]; echo $?)"
-printf '%s' "${caught}" | python3 "${RUN}" after-merge --repo o/r --pr 15 --commit "${COMMIT}" --checks-wait-sec 1 --own-head gone >/dev/null 2>&1
-line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
-check "その先頭が PR の commit に無ければ、 秒は null: ${line}" "$([ "$(field "${line}" push_to_merge_sec)" = null ]; echo $?)"
 sleep 1
 check "裏で流しを起こさない (= 少し待っても、 task も merge-runs.jsonl も無い)" "$([ ! -s "${FAKE_TASK_LOG}" ] && [ ! -f "${STATE}/merge-runs.jsonl" ] && [ ! -d "${STATE}/logs" ]; echo $?)"
 printf '' | python3 "${RUN}" after-merge --repo o/r --pr 9 --commit "${COMMIT}" --checks-wait-sec 0 --visibility PRIVATE --clone "${CLONE}" >/dev/null 2>&1; code=$?
@@ -351,6 +343,16 @@ check "外で流した結果の行にも階層を書く: $(last_run)" "$([ "$(fi
 # --- 書けない置き場: 止めずに理由を 1 行 ---
 out="$(AGENT_PLATFORM_ROOT="${WORK}/task" python3 "${RUN}" after-merge --repo o/r --pr 9 --commit "${COMMIT}" --checks-wait-sec 1 </dev/null 2>&1)"; code=$?
 check "記録を書けない時は終了コード 1 と理由の 1 行 (exit ${code}): ${out}" "$([ "${code}" -eq 1 ] && [[ "${out}" == "pr-land: the merge of #9 was not recorded ("* ]]; echo $?)"
+
+# --- after-merge: 待つ間に追いつかせた PR の記録 ---
+# 着地の道具が PR を base へ追いつかせた時: 道具が足した commit でなく、 その前の先頭から数える
+caught='{"mergedAt":"2026-12-07T05:00:00Z","commits":[{"oid":"own1","committedDate":"2026-12-07T04:50:00Z"},{"oid":"added","committedDate":"2026-12-07T04:58:00Z"}]}'
+printf '%s' "${caught}" | python3 "${RUN}" after-merge --repo o/r --pr 14 --commit "${COMMIT}" --checks-wait-sec 1 --own-head own1 >/dev/null 2>&1
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "追いつかせた PR は、 その前の先頭から merge までの秒を書く: ${line}" "$([ "$(field "${line}" push_to_merge_sec)" = 600 ] && [ "$(field "${line}" caught_up)" = true ]; echo $?)"
+printf '%s' "${caught}" | python3 "${RUN}" after-merge --repo o/r --pr 15 --commit "${COMMIT}" --checks-wait-sec 1 --own-head gone >/dev/null 2>&1
+line="$(tail -n 1 "${STATE}/pr-land.jsonl")"
+check "その先頭が PR の commit に無ければ、 秒は null: ${line}" "$([ "$(field "${line}" push_to_merge_sec)" = null ]; echo $?)"
 
 if [ "${fails}" -eq 0 ]; then
     echo "PASS: ${cases} cases"

@@ -43,7 +43,7 @@ page() {
 # トップページの頭の元 (= 決まった形の top.json。 この試験が見るのは path と link だけ): <タブの folder>
 head_of() {
     mkdir -p "$1"
-    printf '%s\n' '{"updated": "2026-01-02", "what": "w", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}' > "$1/top.json"
+    printf '%s\n' '{"updated": "2026-01-02", "what": "w", "main": "m", "flow_title": "f", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}' > "$1/top.json"
 }
 # 題の在るページ 1 本を書く: <path> <題>
 titled() {

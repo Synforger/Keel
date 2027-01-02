@@ -257,6 +257,10 @@ check "書き直し: 読めない一覧は作り直す" "見本の階層" "$(lis
 rm "${TOC}"
 rewrite > /dev/null
 check "書き直し: 無ければ作る" "見本の階層" "$(listed "${TOC}" 'd["title"]')"
+find "${AGENT}" -name _toc.json -delete
+python3 -I "${INSTALL}" --all-tiers > /dev/null 2>&1
+check "一覧: --all-tiers は pages/ を持つ全部の階層に書く" "$(find "${AGENT}" -name _toc.json | wc -l | tr -d ' ')" \
+    "$(find "${AGENT}" -type d -name pages -not -path '*/_*' -not -path '*/pages/*' | wc -l | tr -d ' ')"
 python3 -I "${INSTALL}" --tier-only "${AGENT}/tiers/NONE" > /dev/null 2>&1
 check "一覧: pages/ の無い folder は 1 で断る" "1" "$?"
 

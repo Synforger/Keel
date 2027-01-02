@@ -487,6 +487,12 @@ else
 fi
 
 rollback_pending=0
+# 説明のページの一覧 (= 各階層の pages/_toc.json。 git に載せない生成物) は、 写した道具の版で組み直す。 起動の検査が直すのは
+# 起動した階層の分だけなので、 ここで打たないと、 ほかの階層のページが前の版の一覧を読み続ける。 一覧が直らなくても取り込みは止めない
+PAGE_LISTS="$AGENT_DIR/.claude/skills/explainer-pages/scripts/install_toc.py"
+if [ -f "$PAGE_LISTS" ]; then
+    python3 -I "$PAGE_LISTS" --all-tiers > /dev/null || echo "⚠ the page lists were not rebuilt: python3 -I $PAGE_LISTS --all-tiers"
+fi
 if [ "${#missing_paths[@]}" -gt 0 ]; then
     echo "✓ sync complete with ${#missing_paths[@]} skipped. Review with 'git diff', then commit the synced paths:"
 else

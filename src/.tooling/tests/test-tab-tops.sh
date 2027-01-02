@@ -68,6 +68,16 @@ run_check "${TAB}"
 check "a head with no purpose anywhere is named" has "「何のためか」にも答えが無い"
 echo '{"answers": {"purpose": {"text": "p"}}}' > "${AGENT}/pages/design/design.json"
 
+cp "${AGENT}/pages/_toc.json" "${T}/list.json"
+echo '{"title": "t", "tabs": []}' > "${AGENT}/pages/_toc.json"
+run_check "${TAB}"
+check "a list written before the design page is named" has "一覧 _toc.json が古く"
+python3 -I "${SCRIPTS}/install_toc.py" --all-tiers > "${T}/out"
+check "every tier's list is rebuilt in one call" cmp -s "${AGENT}/pages/_toc.json" "${T}/list.json"
+top "${TAB}" "${GOOD%\}}, \"fold\": \"yes\"}"
+run_check "${TAB}"
+check "a fold that is no yes or no is named" has "fold は true か false"
+
 top "${TAB}" '{"updated": "yesterday", "flow": [{"name": "a"}], "done": [], "open": ["1","2","3","4","5","6","7"], "next": [{"text": "x", "href": "gone.html"}]}'
 run_check "${TAB}"
 check "a flow of too few boxes is named" has "flow (動きの図)"

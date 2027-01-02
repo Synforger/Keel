@@ -43,6 +43,7 @@ ENFORCED_GLOBS=(
     "src/.claude/skills/*/scripts/*.py"
     "src/.claude/skills/*/scripts/*.sh"
     "src/.claude/skills/*/scripts/*.js"
+    "src/pages/_common/*.js"
 )
 
 listed=()

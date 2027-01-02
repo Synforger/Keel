@@ -48,6 +48,7 @@
 #   2. merge して、 PR の状態が MERGED になったのを読んで確かめる。 なっていなければ、 gh が最後に出した 1 行を
 #      添えて止まる。 merge は REST の口へ PR の先頭の sha を付けて 1 回だけ頼む (= `gh pr merge` は頼む前に PR を読み直すので、
 #      緑の後の待ちが伸びる。 GitHub の側に処理中の merge が残っている時に「Merge already in progress」 と断られるのも、 その口だけ)。
+#      頼みに gh が答えないまま上限が来た時は、 頼み直さずに状態だけを読み直す (= 切れた頼みは、 入っていることも入っていないことも在る)。
 #      `--author-email` の時だけは、 REST の口が author を受けないので `gh pr merge` で頼む。
 #      確かめたら `pr-land: #<n> merged into <base> (<7 桁>)` を言い、 次の順で進む (= 取り込みを本番へ早く入れるため、 起こしを一番先に打つ。
 #      起こしは branch の掃除と merge の記録の結果を使わないので、 それらは起こしの後。 起こしに要る repo の名前は検査を待つ前に読んである)
@@ -95,6 +96,7 @@
 #   差し替えた時は plist の有無を見ない) / PR_LAND_PEER_KICK (= もう 1 台を起こす代わりに呼ぶコマンド。 既定は `tabs peer-update`。
 #   末尾に相手の名前を 1 つ付けて呼ぶ。 試験が本物の相手を叩かない) / AGENT_PLATFORM_ROOT (= 器の根。 既定は ~/agent-platform。 印もここへ置く)
 #   PR_LAND_GIT_TIMEOUT (= origin と話す git の 1 回を待つ上限の秒、 既定 60。 網が切れると git は自分では諦めないので、 `timeout` で切る)
+#   PR_LAND_GH_TIMEOUT (= gh の読みの 1 回を待つ上限の秒、 既定 20。 merge の頼みだけはその 3 倍。 切れた読みは、 網の切れと同じに訊き直す)
 #   PR_LAND_CLOCK (= 待った秒を測る時計の代わりに呼ぶコマンド。 今の時刻を秒の 1 つの数で出す。 既定は `date +%s`。 試験が待たずに長い待ちを作る)
 # =============================================================================
 set -uo pipefail
@@ -150,14 +152,30 @@ elif command -v direnv >/dev/null 2>&1 && direnv exec . true >/dev/null 2>&1; th
 else
     GH=(gh)
 fi
-gh_() { "${GH[@]}" "$@" 2>/dev/null; }
+# gh の 1 回は全部これで呼ぶ (= 答えない相手を上限の秒で諦める。 gh は自分では諦めない)。 gh は 1〜2 秒で答えるので、 読みの上限はその 10 倍
+GH_TIMEOUT="${PR_LAND_GH_TIMEOUT:-20}"
+MERGE_TIMEOUT=$((GH_TIMEOUT * 3))
+if command -v timeout >/dev/null 2>&1; then LIMIT=(timeout -k 5); else LIMIT=(); fi
+gh_within() {   # gh_within <上限の秒> <gh の引数...>
+    local limit="$1"; shift
+    if [ "${#LIMIT[@]}" -gt 0 ]; then "${LIMIT[@]}" "${limit}" "${GH[@]}" "$@"; else "${GH[@]}" "$@"; fi
+}
+timed_out() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }   # timeout が切った時の終了コード
 gh_err="$(mktemp)"
+# gh の読み。 stderr を gh_err に残す。 切られた gh は何も言わず、 空の stderr は「検査がまだ無い」 と読まれるので、 理由をここで書く
+gh_read() {
+    local code
+    gh_within "${GH_TIMEOUT}" "$@" 2>"${gh_err}"; code=$?
+    timed_out "${code}" && echo "no answer from gh in ${GH_TIMEOUT}s" >> "${gh_err}"
+    return "${code}"
+}
+gh_() { gh_within "${GH_TIMEOUT}" "$@" 2>/dev/null; }
 answers="$(mktemp -d)"
 trap 'rm -rf "${gh_err}" "${answers}"' EXIT
 # gh の答えを出す。 読めなかった時 (= API の上限・網の切れ) は 1 で返り、 空の答えと分ける。 この口座に読む権限が無い時は
 # 訊き直しても読めないので、 空の答えとして 0 で返る
 ask_gh() {
-    "${GH[@]}" "$@" 2>"${gh_err}" && return 0
+    gh_read "$@" && return 0
     grep -qE "Resource not accessible|HTTP 404" "${gh_err}"
 }
 # gh の stderr の最後の 1 行 (= direnv が出す読み込みの行は除く)
@@ -201,19 +219,16 @@ fi
 stop() { echo "pr-land: stopped — $1" >&2; exit 1; }
 # origin と話す git は全部これで呼ぶ (= 答えない相手を GIT_TIMEOUT 秒で諦める。 TERM で止まらなければ 5 秒後に KILL)
 GIT_TIMEOUT="${PR_LAND_GIT_TIMEOUT:-60}"
-if command -v timeout >/dev/null 2>&1; then
-    GIT_NET=(timeout -k 5 "${GIT_TIMEOUT}" git)
+if [ "${#LIMIT[@]}" -gt 0 ]; then
+    GIT_NET=("${LIMIT[@]}" "${GIT_TIMEOUT}" git)
 else
     GIT_NET=(git)
-    echo "pr-land: the command timeout is not installed, so git waits for origin without a limit (brew install coreutils)" >&2
+    echo "pr-land: the command timeout is not installed, so git and gh wait for an answer without a limit (brew install coreutils)" >&2
 fi
 git_net() { "${GIT_NET[@]}" "$@"; }
-# git_net の終了コードを理由の言葉にする (= 124 と 137 は timeout が切った時)
-git_net_why() {
-    case "$1" in
-        124|137) echo "no answer in ${GIT_TIMEOUT}s" ;;
-        *) echo "exit $1" ;;
-    esac
+# 上限つきの命令の終了コードを理由の言葉にする
+why_failed() {  # why_failed <終了コード> [上限の秒、 既定は git の上限]
+    if timed_out "$1"; then echo "no answer in ${2:-${GIT_TIMEOUT}}s"; else echo "exit $1"; fi
 }
 
 # PR の先頭に検査を作る workflow の本数 (= 読めない時は空。 空は待つ側に数える)
@@ -409,7 +424,7 @@ skipped_only=""
 unread_said=""
 now=""
 while [ "${waiting}" = 1 ]; do
-    verdict="$("${GH[@]}" pr checks "${pr}" --json name,bucket 2>"${gh_err}" | python3 -c '
+    verdict="$(gh_read pr checks "${pr}" --json name,bucket | python3 -c '
 import json, sys
 try:
     checks = json.load(sys.stdin)
@@ -492,7 +507,7 @@ else:
         [ "${verdict}" = unread ] && stop "gh could not read the checks of #${pr} in ${TIMEOUT}s (not merged): $(last_error_line "$(cat "${gh_err}")")"
         [ -n "${skipped_only}" ] && stop "only skipped checks were reported on #${pr} in ${TIMEOUT}s, and none that ran (not merged)"
         # 衝突のある PR には GitHub が pull_request の run を立てない (= Actions の切り替えでは直らない)
-        if [ "${verdict}" = "none" ] && [ "$("${GH[@]}" pr view "${pr}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null)" = "DIRTY" ]; then
+        if [ "${verdict}" = "none" ] && [ "$(gh_ pr view "${pr}" --json mergeStateStatus -q .mergeStateStatus)" = "DIRTY" ]; then
             stop "no check was ever reported on #${pr} in ${TIMEOUT}s (not merged): the PR conflicts with its base,
   and GitHub starts no pull_request run for a conflicting PR. Merge the base into the branch, resolve, push again"
         fi
@@ -536,8 +551,18 @@ else
     [ -n "${subject}" ] && merge_args+=(-f commit_title="${subject}")
     [ -n "${body_file}" ] && merge_args+=(-F commit_message="@${body_file}")
 fi
-merge_err="$("${GH[@]}" "${merge_args[@]}" 2>&1 >/dev/null)"
+# 答えの来なかった頼みは、 GitHub の側で後から入ることが在るので、 状態に出るまでこの回数だけ読む
+LATE_MERGE_LOOKS=10
+merge_err="$(gh_within "${MERGE_TIMEOUT}" "${merge_args[@]}" 2>&1 >/dev/null)"; merge_code=$?
 read_state
+if timed_out "${merge_code}"; then
+    merge_err="no answer from gh in ${MERGE_TIMEOUT}s; GitHub may still merge it"
+    for ((look = 1; look < LATE_MERGE_LOOKS; look++)); do
+        [ "${state:-}" = "MERGED" ] && break
+        sleep "${PR_LAND_INTERVAL:-${EARLY_INTERVAL}}"
+        read_state
+    done
+fi
 if [ "${state:-}" != "MERGED" ]; then
     said="$(last_error_line "${merge_err}")"
     reason="a conflict, or a rule of the branch"
@@ -703,15 +728,16 @@ kick_again_when_kicked() {
 
 # 残っている元の branch は、 PR の先頭と同じ commit を指している時だけ消す (= 後から積まれた物は残す)
 remove_merged_branch() {
-    local left code
+    local left code limit="${GIT_TIMEOUT}"
     [ "${keep}" -eq 0 ] && [ -n "${head:-}" ] || return 0
     if [ -n "${repo}" ]; then   # 今いる folder の clone は別の repo なので、 API で読んで消す
+        limit="${GH_TIMEOUT}"
         left="$(gh_ api "repos/{owner}/{repo}/git/ref/heads/${head}" -q .object.sha)"
         removed() { gh_ api -X DELETE "repos/{owner}/{repo}/git/refs/heads/${head}"; }
     else
         left="$(git_net ls-remote --heads origin "refs/heads/${head}" 2>/dev/null)"; code=$?
         if [ "${code}" -ne 0 ]; then
-            echo "pr-land: could not ask origin for the merged branch ${head} ($(git_net_why "${code}")); it may still be there"; return 0
+            echo "pr-land: could not ask origin for the merged branch ${head} ($(why_failed "${code}")); it may still be there"; return 0
         fi
         left="${left%%[[:space:]]*}"
         removed() { git_net push -q origin --delete "${head}" 2>/dev/null; }
@@ -719,7 +745,7 @@ remove_merged_branch() {
     if [ -n "${left}" ] && [ "${left}" = "${head_at}" ]; then
         removed; code=$?
         if [ "${code}" -eq 0 ]; then echo "pr-land: removed the merged branch ${head} from origin"
-        else echo "pr-land: could not remove the merged branch ${head} from origin ($(git_net_why "${code}"))"; fi
+        else echo "pr-land: could not remove the merged branch ${head} from origin ($(why_failed "${code}" "${limit}"))"; fi
     elif [ -n "${left}" ]; then
         echo "pr-land: ${head} is still on origin and has moved since the PR (left alone)"
     fi
@@ -727,7 +753,7 @@ remove_merged_branch() {
 
 # merge の記録 (= merge を止めない。 理由は merge_full_run.py が stderr に言う。 全部の試験は起こさない)
 record_merge() {
-    "${GH[@]}" pr view "${pr}" --json mergedAt,commits 2>/dev/null \
+    gh_ pr view "${pr}" --json mergedAt,commits \
         | python3 "$(dirname "${BASH_SOURCE[0]}")/merge_full_run.py" after-merge --pr "${pr}" --commit "${commit:-}" \
             --repo "${slug}" --checks-wait-sec "${checks_wait_sec}" ${passed_at:+--passed-at "${passed_at}"} ${own_head:+--own-head "${own_head}"}
 }
@@ -743,10 +769,10 @@ kick_again_when_kicked
 # 3. tag は、 merge された commit にだけ打つ
 if [ -n "${tag}" ]; then
     [ -n "${commit:-}" ] || stop "#${pr} is merged but names no merge commit; ${tag} was not placed"
-    git_net fetch -q origin "${base}" || stop "could not fetch ${base} ($(git_net_why "$?")); ${tag} was not placed"
+    git_net fetch -q origin "${base}" || stop "could not fetch ${base} ($(why_failed "$?")); ${tag} was not placed"
     git cat-file -e "${commit}^{commit}" 2>/dev/null || stop "the merge commit ${commit:0:7} is not here after the fetch; ${tag} was not placed"
     git tag "${tag}" "${commit}" || stop "could not place ${tag}"
-    git_net push -q origin "${tag}" || stop "${tag} is placed here but was not pushed ($(git_net_why "$?"))"
+    git_net push -q origin "${tag}" || stop "${tag} is placed here but was not pushed ($(why_failed "$?"))"
     echo "pr-land: ${tag} placed on ${commit:0:7} and pushed"
 fi
 }

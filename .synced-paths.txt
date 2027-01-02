@@ -263,6 +263,7 @@ load.txt
 .tooling/tests/test-loft-pages-line.sh
 .tooling/tests/test-pr-land.sh
 .tooling/tests/test-pr-land-checks.sh
+.tooling/tests/test-pr-land-no-answer.sh
 .tooling/tests/test-pr-land-catch-up.sh
 .tooling/tests/test-land-batch.sh
 .tooling/tests/helpers/land_batch_fakes.py   # test-land-batch の gh と pr-land の代わり

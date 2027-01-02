@@ -6,6 +6,7 @@
 英語の方が当たりやすい。百科に在る図と写真 (解剖図・地図・建物・動植物など) 向けで、商品やニュースの画像は無い。
 鍵の要らない API を呼んだ時だけ 1 回引き、常駐も覚えも持たない。User-Agent は道具の名前と公開の repo の URL だけで、
 個人の名前や住所は入れない (Wikimedia の User-Agent の決まり)。
+語は送る前に番人の判定 (lib/public_search_check.py) に通し、断られたら送らずに 3 で終わる。
 入口と、網への 1 回の読みを同じ file に置く (読みは urllib の 1 回だけで、部品に割るほどの量が無い)。判定は lib/image_hits.py。
 """
 
@@ -20,6 +21,7 @@ import urllib.request
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
 import image_hits  # noqa: E402
+import public_search_check  # noqa: E402
 
 USER_AGENT = "agent-template-find-image-bot/1.0 (https://github.com/Synforger/Keel) python-urllib"
 TIMEOUT_SECONDS = 10
@@ -39,6 +41,10 @@ def main() -> int:
         print(f"find_image: 語は空にせず、--count は 1〜{MAX_COUNT}、--width は 1 以上")
         return 2
     started = time.monotonic()
+    refused = None if args.from_file else public_search_check.refusal(args.words)
+    if refused:
+        print(f"find_image: 送らない ({refused})")
+        return 3
     try:
         response = _load(args.from_file) if args.from_file else _fetch(image_hits.search_url(args.words, count=args.count, width=args.width))
     except (OSError, ValueError, urllib.error.URLError) as error:

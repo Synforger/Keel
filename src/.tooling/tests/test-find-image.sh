@@ -2,6 +2,8 @@
 # .tooling/work/find_image.py (+ 判定 lib/image_hits.py) の test。 網には出ず、 作り物の API の応答を --from-file で渡して、
 # 検索の順に並べ直す事、 画像でない file (PDF) を外す事、 URL から出どころの印 (utm_) を外す事、 ライセンスの無い候補を
 # 「ライセンス不明」と出す事、 返事に置く 2 行 (画像と出どころ) の形、 候補が無い時の 0 件、 引数の誤りと読めない応答を断る事を確かめる。
+# 送る前の番人の判定 (lib/public_search_check.py) は、 作り物の HOME に置いた作り物の番人で、 見張る語が送る前に止まる事、
+# 番人が答えない時に止まる事、 普通の語と番人の無い機械が通る事を見る。
 #
 #   bash .tooling/tests/test-find-image.sh
 set -uo pipefail
@@ -32,6 +34,28 @@ ok "$(python3 "${TOOL}" "nothing here" --from-file "${T}/empty.json")" '^find_im
 ok "$(python3 "${TOOL}" "x" --from-file "${T}/no-such.json"; echo "rc=$?")" '^find_image: 取れない .*rc=1$' "読めない応答"
 ok "$(python3 "${TOOL}" " " --from-file "${T}/empty.json"; echo "rc=$?")" '^find_image: 語は空にせず.*rc=2$' "空の語"
 ok "$(python3 "${TOOL}" "x" --count 11 --from-file "${T}/empty.json"; echo "rc=$?")" 'rc=2$' "--count の上限"
+
+# 送る前の判定。 通った時は閉じた port の proxy に当たって「取れない」、 止まった時は「送らない」で終わる。
+guarded="${T}/guarded"
+mkdir -p "${guarded}/.git-hooks/scanners" "${T}/bare"
+cat > "${guarded}/.git-hooks/scanners/send-scan.py" <<'PY'
+import sys
+args = sys.argv[1:]
+if args[args.index("--dest") + 1] != "WebSearch" or "--web-lookup" not in args:
+    sys.exit("wrong destination")
+with open(args[args.index("--text") + 1], encoding="utf-8") as handle:
+    if "qzxglass" in handle.read():
+        sys.exit("it carries a watched word")
+PY
+search() {
+    HOME="$1" https_proxy="http://127.0.0.1:9" HTTPS_PROXY="http://127.0.0.1:9" no_proxy="" NO_PROXY="" python3 "${TOOL}" "$2"
+    echo "rc=$?"
+}
+ok "$(search "${guarded}" "qzxglass 本社")" '^find_image: 送らない \(it carries a watched word\).*rc=3$' "見張る語は送る前に止まる"
+ok "$(search "${guarded}" "human heart")" '^find_image: 取れない .*rc=1$' "普通の語は番人を通って網へ向かう"
+ok "$(search "${T}/bare" "qzxglass 本社")" '^find_image: 取れない .*rc=1$' "番人の無い機械は通す"
+rm "${guarded}/.git-hooks/scanners/send-scan.py"
+ok "$(search "${guarded}" "human heart")" '^find_image: 送らない .*rc=3$' "番人が答えない時は送らない"
 
 echo "find-image: pass=${pass} fail=${fail}"
 [ "${fail}" -eq 0 ]

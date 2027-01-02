@@ -21,7 +21,7 @@
  * The design page: when the tier has `pages/design/index.html`, one row leading to it sits at the very top of the left
  * list, and the tier's top `pages/index.html` gets the same link after its h1. The pages under `pages/design/` are not a
  * tab: that row is their current page, and they have no new-page list and no previous and next.
- * The top page of a tab gets its common head from tab-top.js, which this file loads there.
+ * The top page of a tab has neither the bar nor the lists: tab-top.js, which this file loads there, gives it a row of faces.
  * タブのトップは、ページ自身の URL から決める。ページの URL の最後の `/pages/` の次の 1 段をタブの folder とし、
  * ページがその下に在れば、枝の folder の中 (`<タブ>/model/x.html` など) でも `<タブ>/index.html` がトップで、
  * 枝の中のページもタブの中として前と次に並ぶ。この file の置き場には依らない。`/pages/` の下に無いページと、
@@ -694,11 +694,15 @@
     });
     window.addEventListener("hashchange", function () { revealTarget(location.hash); });
 
-    body.appendChild(bar);
-    body.appendChild(left);
-    body.appendChild(right);
-    body.appendChild(backdrop);
-    body.classList.add("tsb");
+    // the top page of a tab has its own row of faces (tab-top.js): neither the bar nor the lists stand there
+    var isTabTop = top.isTab && !isDesign && SELF_URL && isSamePage(here, indexUrl);
+    if (!isTabTop) {
+      body.appendChild(bar);
+      body.appendChild(left);
+      body.appendChild(right);
+      body.appendChild(backdrop);
+      body.classList.add("tsb");
+    }
     applyState();
 
     var pageTitle = document.title || "";
@@ -732,7 +736,7 @@
 
     var links = isDesign ? Promise.resolve([]) : loadLinks(indexUrl, top.isTab);
     Promise.all([links, loadList(pagesUrl)]).then(function (read) { fillPages(read[0], read[1]); });
-    if (top.isTab && !isDesign && SELF_URL && isSamePage(here, indexUrl)) {
+    if (isTabTop) {
       var topHead = element("script");
       topHead.src = new URL(TOP_HEAD_FILE, SELF_URL).href;
       document.head.appendChild(topHead);

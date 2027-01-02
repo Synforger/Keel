@@ -52,6 +52,8 @@
   var FOLDER_FOLD_MIN = 2;
   /** リンクに付ける、ページを足した日の属性 */
   var ADDED_ATTRIBUTE = "data-added";
+  /** a page added longer ago than this is not a new one [days] */
+  var NEW_DAYS = 14;
   var ADDED_PATTERN = /^\d{4}-\d{2}-\d{2}/;
   /** トップページの中で、新しく足したページを出す要素の印 */
   var NEW_MARK = "data-toc-new";
@@ -246,9 +248,10 @@
     return pages;
   }
 
-  /** 足した日の在るページを新しい順に NEW_PAGE_COUNT 件まで返す。同じ日なら、トップページで後ろに書いた物を新しいとする。 */
+  /** NEW_DAYS 日以内に足したページを新しい順に NEW_PAGE_COUNT 件まで返す。同じ日なら、トップページで後ろに書いた物を新しいとする。 */
   function newestPages(pages) {
-    var dated = pages.filter(function (page) { return page.added; });
+    var oldest = new Date(Date.now() - NEW_DAYS * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    var dated = pages.filter(function (page) { return page.added && page.added.slice(0, 10) >= oldest; });
     return dated.map(function (page, order) { return { page: page, order: order }; }).sort(function (a, b) {
       if (a.page.added !== b.page.added) { return a.page.added < b.page.added ? 1 : -1; }
       return b.order - a.order;

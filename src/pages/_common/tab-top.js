@@ -6,14 +6,14 @@
  * 今 shows the page's own content. A page with none of its own shows where the tab stands (done / not yet / next) there, and
  * a page that has its own shows that standing under 設計図.
  * What it reads:
- *   `<tab>/top.json`          written by the tab: {"what", "flow", "done", "open", "next", "numbers", "updated"}
+ *   `<tab>/top.json`          written by the tab: {"what", "flow", "flow_title", "waiting", "next", "open", "done", "numbers", "updated"}
  *                             (the form and its check: .claude/skills/explainer-pages/scripts/tab_top.py)
  *   `pages/_toc.json`         its `design`: the purpose written on the tier's design page, used when `what` is left out, so
  *                             that the sentence stands in one place (the page server lets a page read this list, not the
  *                             design page's own file)
  * The nodes of the page stay where they are and are only hidden, so that a page's own scripts find what they look for.
  * The face is kept in the address (`#tt-design`), so that the way back and a link to a face work.
- * Nothing is written back. A tab with no top.json says so in the place of its state, so that a gap is seen.
+ * Nothing is written back. What is not written is left out; a tab with nothing of its standing says so in one line.
  * Colours are the page's own --bg, --fg, --line, --link, --card and --muted.
  */
 (function () {
@@ -21,8 +21,10 @@
 
   var DESIGN_PAGE = "design/index.html";
   var LIST_FILE = "_toc.json";
-  /** the three boxes of the state, what comes next first: the key in top.json and the caption */
+  /** the boxes of the state, what the reader has to answer first: the key in top.json and the caption */
+  var WAITING = ["waiting", "あなたの返事を待っている事"];
   var COLUMNS = [["next", "次にやる事"], ["open", "まだの事"], ["done", "できた事"]];
+  var FLOW_CAPTION = "仕事の流れ";
   /** a tab with no more pages than this shows them once, in its list, and not again as the newest */
   var FEW_PAGES_MAX = 6;
   /** the faces, in the order of the row: the key (also the end of its address) and the word pressed */
@@ -41,10 +43,12 @@
     ".tt-cap{margin:0 0 6px;font-size:12.5px;font-weight:700;color:var(--tt-muted);}",
     ".tt-flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px 0;margin:0 0 18px;padding:0;list-style:none;}",
     ".tt-flow li{display:flex;align-items:center;margin:0;flex:1 1 130px;min-width:130px;}",
-    ".tt-box{flex:1;align-self:stretch;display:flex;flex-direction:column;justify-content:center;padding:10px 12px;border:1.5px solid var(--tt-link);border-radius:10px;background:var(--tt-card);text-align:center;}",
-    "a.tt-box{text-decoration:none;color:inherit;} a.tt-box b{color:var(--tt-link);}",
+    ".tt-box{flex:1;align-self:stretch;display:flex;flex-direction:column;justify-content:center;padding:10px 12px;border:1px solid var(--tt-line);border-radius:10px;background:var(--tt-card);text-align:center;}",
+    "a.tt-box{text-decoration:none;color:inherit;border-color:var(--tt-link);} a.tt-box b{color:var(--tt-link);}",
     ".tt-box b{font-size:14.5px;} .tt-box small{display:block;font-size:12.5px;line-height:1.45;color:var(--tt-muted);}",
     ".tt-flow li+li::before{content:\"→\";flex:none;width:26px;text-align:center;color:var(--tt-muted);font-size:17px;}",
+    // on a phone the steps stand one under another: a row that breaks leaves arrows at its head and boxes of uneven width
+    "@media (max-width:640px){.tt-flow{flex-direction:column;gap:0;} .tt-flow li{flex:none;flex-direction:column;align-items:stretch;} .tt-flow li+li::before{content:\"↓\";width:auto;line-height:1.5;}}",
     ".tt-numbers{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px;padding:0;list-style:none;}",
     ".tt-numbers li{flex:1 1 130px;margin:0;padding:8px 12px;border:1px solid var(--tt-line);border-radius:10px;background:var(--tt-card);}",
     ".tt-numbers b{display:block;font-size:21px;line-height:1.3;} .tt-numbers small{color:var(--tt-muted);font-size:12.5px;}",
@@ -53,6 +57,7 @@
     ".tt-col ul{margin:0;padding-left:18px;} .tt-col li{margin:4px 0;} .tt-col p{margin:0;color:var(--tt-muted);}",
     ".tt-design{display:flex;align-items:baseline;gap:10px;padding:12px 16px;border:1.5px solid var(--tt-link);border-radius:10px;text-decoration:none;background:var(--tt-card);}",
     ".tt-design b{font-size:16px;flex:none;} .tt-design span{color:var(--tt-muted);font-size:13.5px;}",
+    ".tt-waiting{margin:0 0 10px;border:2px solid var(--tt-link);} .tt-waiting .tt-cap{color:var(--tt-link);}",
     ".tt-date{margin:0 0 22px;text-align:right;font-size:12.5px;color:var(--tt-muted);}",
     ".tt-row{display:flex;gap:4px;margin:0 0 20px;border-bottom:1px solid var(--line,GrayText);font:15px/1.4 system-ui,sans-serif;}",
     ".tt-row a{padding:11px 14px;margin-bottom:-1px;border-bottom:3px solid transparent;color:var(--muted,inherit);text-decoration:none;white-space:nowrap;}",
@@ -110,28 +115,34 @@
     return list;
   }
 
-  function stateColumns(top) {
-    var row = element("div", "tt-now");
-    COLUMNS.forEach(function (column) {
-      var lines = top[column[0]] || [];
-      var box = element("div", "tt-col");
-      box.appendChild(element("div", "tt-cap", column[1]));
-      if (!lines.length) { box.appendChild(element("p", "", NOT_WRITTEN)); }
-      else {
-        var list = element("ul");
-        lines.forEach(function (line) { list.appendChild(element("li")).appendChild(lineNode(line)); });
-        box.appendChild(list);
-      }
-      row.appendChild(box);
-    });
-    return row;
+  function stateBox(caption, lines) {
+    var box = element("div", "tt-col");
+    box.appendChild(element("div", "tt-cap", caption));
+    var list = element("ul");
+    lines.forEach(function (line) { list.appendChild(element("li")).appendChild(lineNode(line)); });
+    box.appendChild(list);
+    return box;
   }
 
-  function designCard(url, design) {
+  /** Where the tab stands. A box with no lines is left out; what waits for the reader stands over the others. */
+  function stateBoxes(top) {
+    var all = element("div");
+    if ((top[WAITING[0]] || []).length) {
+      all.appendChild(stateBox(WAITING[1], top[WAITING[0]])).classList.add("tt-waiting");
+    }
+    var row = all.appendChild(element("div", "tt-now"));
+    COLUMNS.forEach(function (column) {
+      if ((top[column[0]] || []).length) { row.appendChild(stateBox(column[1], top[column[0]])); }
+    });
+    if (!row.children.length) { row.appendChild(element("p", "tt-date", "今の進みは" + NOT_WRITTEN)); }
+    return all;
+  }
+
+  function designCard(url) {
     var card = element("a", "tt-design");
     card.href = url;
     card.appendChild(element("b", "", "くわしい設計図 ›"));
-    card.appendChild(element("span", "", "部品とつながり・データ・動く順・弱い所 (" + design.answer_count + " の問いに答えを書いた)"));
+    card.appendChild(element("span", "", "どう出来ていて、どこが弱いか"));
     return card;
   }
 
@@ -211,17 +222,17 @@
       var listed = read[1] && read[1].design;
       if (top.numbers && top.numbers.length) { standing.appendChild(numberList(top.numbers)); }
       if (hasOwn) { standing.appendChild(caption("今の進み")); }
-      standing.appendChild(stateColumns(top));
+      standing.appendChild(stateBoxes(top));
       if (top.updated) { standing.appendChild(element("p", "tt-date", top.updated + " に確かめた")); }
 
       design.appendChild(caption("何をする所か"));
       design.appendChild(element("p", "tt-what", top.what || (listed && listed.purpose) || NOT_WRITTEN));
       if (top.flow && top.flow.length) {
-        design.appendChild(caption("仕事の流れ"));
+        design.appendChild(caption(top.flow_title || FLOW_CAPTION));
         design.appendChild(flowList(top.flow));
       }
       if (hasOwn) { design.appendChild(standing); }
-      if (listed) { design.appendChild(designCard(new URL("../" + DESIGN_PAGE, folder).href, listed)); }
+      if (listed) { design.appendChild(designCard(new URL("../" + DESIGN_PAGE, folder).href)); }
     });
   }
 

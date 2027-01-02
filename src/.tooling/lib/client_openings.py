@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_ORDER_PY = Path.home() / "agent-platform/tools/guard-dispatcher/agent-hooks/claude-code/order.py"
+DEFAULT_ORDER_PY = Path.home() / "agent-platform/tools/Pitch/agent-hooks/claude-code/order.py"
 GUARD_PLACES = Path.home() / ".git-hooks/scanners/guard_places.py"
 ASK_SECONDS = 5
 

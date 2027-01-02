@@ -1,7 +1,9 @@
 """階層の `pages/` の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ) を組んで書く部品。呼ぶのは install_toc.py。
 一覧は `pages/` からいつでも作り直せる物なので、git に載せない。
 
-中身は `{"title": 階層のトップの題, "tabs": [{"folder", "title", "top", "pages": [{"path", "title"}]}]}`。
+中身は `{"title": 階層のトップの題, "design": {"purpose", "answer_count"}, "tabs": [{"folder", "title", "top", "pages": [{"path", "title"}]}]}`。
+- `design` は階層の設計図 `design/design.json` の「何のためか」の答えと、答えの在る問いの数。設計図の無い階層は null。タブのトップページの頭
+  (`pages/_common/tab-top.js`) が読む (ページから読める file は、自分の folder とこの一覧に限られるため)
 - `path` と `top` は `pages/` からの相対。`top` はタブのトップ `index.html` で、無いタブは null
 - タブの `title` はトップの `<title>` (無ければ folder 名)、ページの `title` は `<title>` (無ければ file 名)
 - タブの `pages` の並びは、トップの `data-toc-pages` に書いたリンクの順 (toc_order.py)。リンクに無いページは後ろに path の順。
@@ -17,15 +19,26 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / ".tooling" / "startup"))
-from pages_orphans import TOP_PAGE, explainer_pages, page_title, tab_folders  # noqa: E402
+from pages_orphans import DESIGN_FOLDER, TOP_PAGE, explainer_pages, page_title, tab_folders  # noqa: E402
 from toc_order import in_link_order, linked_pages  # noqa: E402
 
 LIST_NAME = "_toc.json"
+DESIGN_FILE = "design.json"
 
 
 def _title_of(page: Path) -> str:
     """ページの `<title>` (無ければ空の文字列)。"""
     return page_title(page.read_text(encoding="utf-8", errors="replace"))
+
+
+def _design_of(pages: Path) -> dict | None:
+    """階層の設計図の「何のためか」の答えと、答えの在る問いの数。設計図が無いか読めなければ None。"""
+    path = pages / DESIGN_FOLDER / DESIGN_FILE
+    try:
+        answers = json.loads(path.read_text(encoding="utf-8")).get("answers") or {}
+    except (OSError, ValueError):
+        return None
+    return {"purpose": (answers.get("purpose") or {}).get("text") or "", "answer_count": len(answers)}
 
 
 def build_list(pages: Path, fallback_title: str) -> dict:
@@ -52,7 +65,7 @@ def build_list(pages: Path, fallback_title: str) -> dict:
         })
     tier_top = pages / TOP_PAGE
     tier_title = _title_of(tier_top) if tier_top.is_file() else ""
-    return {"title": tier_title or fallback_title, "tabs": tabs}
+    return {"title": tier_title or fallback_title, "design": _design_of(pages), "tabs": tabs}
 
 
 def _is_current(path: Path, built: dict) -> bool:

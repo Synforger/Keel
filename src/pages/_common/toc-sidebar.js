@@ -21,6 +21,7 @@
  * The design page: when the tier has `pages/design/index.html`, one row leading to it sits at the very top of the left
  * list, and the tier's top `pages/index.html` gets the same link after its h1. The pages under `pages/design/` are not a
  * tab: that row is their current page, and they have no new-page list and no previous and next.
+ * The top page of a tab gets its common head from tab-top.js, which this file loads there.
  * タブのトップは、ページ自身の URL から決める。ページの URL の最後の `/pages/` の次の 1 段をタブの folder とし、
  * ページがその下に在れば、枝の folder の中 (`<タブ>/model/x.html` など) でも `<タブ>/index.html` がトップで、
  * 枝の中のページもタブの中として前と次に並ぶ。この file の置き場には依らない。`/pages/` の下に無いページと、
@@ -58,6 +59,10 @@
   /** the tier's fixed place for the design page, not a tab's folder (DESIGN_FOLDER of .tooling/startup/pages_orphans.py) */
   var DESIGN_FOLDER = "design";
   var DESIGN_LABEL = "設計図";
+  /** the head of a tab's top page (what it is for, its state now, the way to the design page), next to this file */
+  var TOP_HEAD_FILE = "tab-top.js";
+  /** the URL of this file, read while the script itself runs (it is empty later) */
+  var SELF_URL = document.currentScript ? document.currentScript.src : "";
   /** 階層の pages/ の直下の、ページの一覧の file */
   var LIST_FILE = "_toc.json";
   /** ページの URL の中で、階層の説明のページの置き場を指す段。この次の 1 段がタブの folder */
@@ -727,6 +732,11 @@
 
     var links = isDesign ? Promise.resolve([]) : loadLinks(indexUrl, top.isTab);
     Promise.all([links, loadList(pagesUrl)]).then(function (read) { fillPages(read[0], read[1]); });
+    if (top.isTab && !isDesign && SELF_URL && isSamePage(here, indexUrl)) {
+      var topHead = element("script");
+      topHead.src = new URL(TOP_HEAD_FILE, SELF_URL).href;
+      document.head.appendChild(topHead);
+    }
     // asked for on its own, so that the list above does not wait for it
     if (isDesign) {
       addDesignEntry();

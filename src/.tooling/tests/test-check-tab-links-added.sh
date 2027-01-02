@@ -37,6 +37,10 @@ page() { # <path> [body]
     mkdir -p "$(dirname "$1")"
     printf '<html><head><title>t</title></head><body>\n<main><h1>t</h1>%s</main>\n</body></html>\n' "${2:-}" > "$1"
 }
+# the head of a top page, so that the only findings are those this test makes: <tab folder>
+head_of() {
+    printf '%s\n' '{"updated": "2027-01-01", "what": "w", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}' > "$1/top.json"
+}
 agit() { git -C "${AGENT}" "$@"; }
 commit_at() { # <days ago> <message> <path...>
     local stamp="$(( $(date +%s) - $1 * DAY_SECONDS )) +0000" message="$2"
@@ -64,6 +68,7 @@ page "${TAB}/index.html" '
 <a href="dated.html" data-added="2026-01-02">dated</a>
 <a href="untracked.html">not committed, no date</a>'
 for name in old fresh dated untracked; do page "${TAB}/${name}.html"; done
+head_of "${TAB}"
 install_toc "${TAB}"
 
 run_check "${TAB}"
@@ -101,6 +106,7 @@ check "a page not committed yet but dated inside the mark is not named" lacks "d
 IGNORED="${AGENT}/pages/ses_ignored"
 page "${IGNORED}/index.html" '<a href="x.html">x, no date</a>'
 page "${IGNORED}/x.html"
+head_of "${IGNORED}"
 install_toc "${IGNORED}"
 printf 'pages/ses_ignored/\n' > "${AGENT}/.gitignore"
 run_check "${IGNORED}"
@@ -114,6 +120,7 @@ check "the design folder is refused as a tab folder" bash -c "python3 -I '${SCRI
 check "the refusal names the design folder" has "設計図の置き場"
 MEMOED="${AGENT}/pages/ses_memo"
 page "${MEMOED}/index.html"
+head_of "${MEMOED}"
 install_toc "${MEMOED}"
 # the memo names paths under the home folder, so the throwaway agent is the home of this run
 printf '`~/agent/pages/design/index.html`\n' > "${MEMOED}/memo.md"

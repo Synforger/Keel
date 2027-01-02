@@ -171,6 +171,8 @@ templates/claude-parent.json
 
 # 起動の検査 pages_orphans (= startup-status.sh が呼ぶ。 階層の pages/ に残った、 生きているタブの物でない folder を出す)
 .tooling/startup/pages_orphans.py
+# 締めの検査 tab_tops (= メモから開くトップページが、 全部のタブで同じ形か。 `--all` は全部の階層のタブの表)
+.tooling/startup/tab_tops.py
 .tooling/startup/route_by_owner.py
 .tooling/startup/owner_routing.py
 .tooling/startup/owner_table.py
@@ -328,6 +330,7 @@ load.txt
 .tooling/tests/test-action-policy.sh
 .tooling/tests/test-deck-lines.sh
 .tooling/tests/test-pages-orphans.sh
+.tooling/tests/test-tab-tops.sh
 .tooling/tests/test-startup-owners.sh
 .tooling/tests/test-dep-audit.sh
 .tooling/tests/helpers/docs_fail_owner.py   # test-startup-owners.sh が呼ぶ (= 番人が読める file に置いた code)
@@ -384,6 +387,7 @@ rules/base.md   # 全エージェント共通の決まり (= src/load.txt の sh
 .claude/skills/explainer-pages/scripts/install_toc.py
 .claude/skills/explainer-pages/scripts/toc_list.py
 .claude/skills/explainer-pages/scripts/toc_order.py
+.claude/skills/explainer-pages/scripts/tab_top.py
 
 # 全エージェント共通の skill (= 体の使い方 / 公開の repo の作法 / 決め方とレビュー / 型と器の取り込み / 締め / 計画書 / 外の実装 /
 # branch と merge / ブラウザの使い方 / Office 文書の上書き / タブどうしの連絡)

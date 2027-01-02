@@ -6,7 +6,8 @@ merge のたびに全部の試験は流さない。 merge の前は差分から�
 `merge_runs` の行が出す。
 
   after-merge  pr-land.sh が merge を確かめた直後に 1 回呼び、 標準入力に `gh pr view --json mergedAt,commits` の JSON を受ける。
-               pr-land.jsonl に 1 行足すだけで、 試験は起こさない (= repo が public でも private でも同じ)
+               pr-land.jsonl に 1 行足すだけで、 試験は起こさない (= repo が public でも private でも同じ)。 `--own-head` は、
+               待つ間に base へ追いつかせた PR の、 その前の先頭の sha (= 先頭から merge までの秒をそこから数える)
   run          merge の commit を repo の `.git` の外の temp folder に一時の worktree として出し、 `TEST_SELECT=all task -x ci` を流して、
                結果を merge-runs.jsonl に 1 行足す。 worktree は終わったら消す。 流している間の出力は標準出力へ出る。
                止められた時 (= SIGTERM・SIGHUP) も片付ける: 流している `task` の process group を止め、 worktree と temp folder を消し、
@@ -145,7 +146,8 @@ def record_land(arguments: argparse.Namespace) -> int:
         pull = {}
     tier = arguments.tier or striking_tier()
     record = land_record(arguments.repo, arguments.pr, arguments.checks_wait_sec, arguments.commit,
-                         pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc), tier, arguments.passed_at)
+                         pull if isinstance(pull, dict) else {}, datetime.now(timezone.utc), tier, arguments.passed_at,
+                         arguments.own_head)
     try:
         append_record(LAND_RECORDS, record)
     except OSError as error:
@@ -442,6 +444,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     after.add_argument("--commit", default="")
     after.add_argument("--checks-wait-sec", required=True, type=int)
     after.add_argument("--passed-at", default="")
+    after.add_argument("--own-head", default="")
     after.add_argument("--tier", default="")
     run = commands.add_parser("run")
     run.add_argument("--repo", required=True)

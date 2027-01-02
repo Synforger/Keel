@@ -95,6 +95,8 @@ operator_deck: 2 (一番古い personal#4・ses_x・7 時間 32 分)
 deck_to_settle: 1 (personal#1 overdue since 2026-11-24)
 e2e_gate: 2 blocked in the last 24h (ses_kid tiers/P1 x2 child of ses_p)
 day_speed: SLOW (reads median 3.4s, usually 0.3s)
+estimate_fit: WORSE (37%, 60% the week before)
+usage_match(work): APART (92% / 67%)
 EOF
 
 # route <階層> [FAKE_REACH] : その階層のタブへの出力
@@ -150,6 +152,9 @@ has 'a tier tab counts the stopped e2e runs only as others' tiers/P1 '^others: e
 lacks 'a tier tab does not read out the stopped e2e runs' tiers/P1 '^e2e_gate:'
 has 'a tier tab counts the slow day only as others' tiers/P1 '^others: day_speed 1 \(owner normal\)$'
 lacks 'a tier tab does not read out the slow day' tiers/P1 '^day_speed:'
+has 'the owner says the estimates that hit less' normal '^estimate_fit: WORSE'
+has 'a tier tab counts the record apart from the official value only as others' tiers/P1 '^others: usage_match 1 \(owner normal\)$'
+lacks 'a tier tab does not read out the two forecast lines' tiers/P1 '^(estimate_fit|usage_match)'
 has 'a tier tab says its own Deck rows to settle' tiers/P1 '^deck_to_settle: 1 \(personal#1 overdue'
 has 'tier P1 still sees healthy rows of normal' tiers/P1 '^clone_deploy\(pptx-agent-maker\): ok'
 has 'tier S1 sees its docs-check FAIL: 2 and skill overflow' tiers/P1/tiers/S1 '^docs-check: PASS: 10 WARN: 2 FAIL: 2$'

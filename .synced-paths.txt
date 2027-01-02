@@ -25,6 +25,7 @@
 .tooling/session-end/extract-artifact-index.sh
 .tooling/session-end/close-checks.sh   # 締めの機械の段を 1 回の呼びで流す (skill session-end Step 2)
 .tooling/session-end/close-push.sh   # 締めの commit から push までを 1 回の呼びで流す (skill session-end Step 3)
+.tooling/session-end/close_fork_tab.py   # フォークのタブが締めの最後に自分を閉じる (skill session-end § フォークを閉じる時)
 .tooling/hooks/skill_gate.py   # @machine-wide 口座の設定の hook が呼ぶ
 .tooling/hooks/skill_triggers.py   # @machine-wide skill_gate が読む
 .tooling/lib/trigger_words.py   # @machine-wide skill_gate が読む (= 手順書の表から shell の写しを作る判定)
@@ -363,6 +364,7 @@ load.txt
 .tooling/tests/test-rewrite-keeps.sh
 .tooling/tests/test-commit-hooks.sh
 .tooling/tests/test-close-checks.sh
+.tooling/tests/test-close-fork-tab.sh   # close_fork_tab の試験
 .tooling/tests/test-dir-lock.sh   # dir_lock と dir_lock_judge の試験 (= 締めの push の鍵を守る)
 .tooling/tests/test-take-in.sh   # take_in の試験 (= ほかのタブの書きかけを動かさない事を守る)
 .tooling/tests/test-select-tests.sh

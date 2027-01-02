@@ -1,7 +1,7 @@
 ---
 title: session の締め (終了手順 Step 0〜3)
 description: 終了発話か入れ替えの引き金から push (引き金なら起動し直し) までの手順
-updated: "2026-12-31"
+updated: "2027-01-03"
 when_to_use: 操作者が断定形で終了を示した直後 (「終わり」「締めよう」「寝る」) / `<session-rollover phase="close">` が届いた時
 owner: template
 ---
@@ -83,6 +83,15 @@ Step 0〜3 を全部、この順で踏む。発動の判断 (断定形の終了�
 `bash .tooling/session-end/close-push.sh -m <message> <自分が書いた path>...` を agent の repo の中で打って締める。script は `git add -A -- <path>... && git commit -m <message> -- <path>...` → `git fetch` と `.tooling/lib/take_in.py` の merge → `bash .tooling/startup/check-static-capacity.sh` → `git push` を**必ず連続実行**で流す。容量を取り込みの後に読むのは、別々には収まった 2 つの commit が合わさって超え、次からの commit が全部止まるためだ。取り込みは退避も rebase もしないので、ほかのタブの書きかけは動かない。取り込む file に書きかけが重なる時、分かれた履歴で stage した物が残る時、commit どうしが衝突する時は、作業の木を元のままにして `STOPPED at merge` と file 名で止まる。名指すのは、この会話が Write / Edit / 命令で書いた file と folder で、自分の階層の journal を含む。folder で名指してよいのは、自分の階層の folder の中と、どの階層にも入らない共有の file (親の `rules/` / `.claude/skills/` / `.tooling/` 等) だけで、上か下の別の階層の物は file を 1 本ずつ名指す。別の階層の物を folder で名指すと、番人が commit を止める。同じ checkout の別の階層のタブが stage した物 (`git rm` の削除など) を、folder の名指しで持っていかないためだ。push の直前に取り込み直すのは、session 中に他 PC が push して fast-forward できなくなった分を吸収するため。push が失敗したら、script が fetch → merge → push のリトライを 1 サイクルだけ行う。最後の行が `close-push: STOPPED at <段>: <理由>` なら、原因を直して同じ命令を打ち直す。名指した path に commit する物が残っていなければ、取り込みから先が流れる。2 度目も失敗して conflict が残ったら、操作者へ報告して手動解決する。`STOPPED at merge` が名指す file がほかのタブの書きかけなら、消さずに持ち主のタブの commit を待って打ち直す。
 
 複数の PC で同じエージェントを clone している場合、**同期点は開始時の pull とこの Step 3 の 2 つ**。同時起動は避ける。共通基盤 (`profile/` / `rules/` / `.claude/skills/` / `CLAUDE.md` / `.tooling/`) を別 PC が同時に編集していると rebase が止まるので、その時は操作者へ報告。新しい PC の立ち上げは `.claude/skills/base-sync/SKILL.md` が持つ。
+
+## フォークを閉じる時 (操作者が閉じる事も言った時だけ)
+
+フォークのタブで、操作者が締めに加えて閉じる事も言った時 (「セッション終了して閉じよう」) は、Step 3 の push が通った後に、自分のタブを閉じて終わる。終わりだけを言われた時と、フォークでないタブは、今までどおりタブを残す。
+
+1. **確かめる**: `python3 .tooling/session-end/close_fork_tab.py --check`。元のタブの id が出れば進む。子のタブが残っていると出たら、報告を受け取って閉じてから打ち直す
+2. **残る仕事を元のタブへ渡す**: 途中の物と操作者の返事待ちが在れば、Deck の行に今の状態と次の 1 手を書き、元のタブへ伝言 1 通で行の番号を知らせる (送り方は skill `pwa-client:tabs-send`)。元のタブがもう無ければ、段の `log.md` の 1 件の `- 次の 1 手:` が引き継ぎになる
+3. **最後の返事を先に書く**: 何が済み、何を元のタブへ渡したかを 2 行までで書く。閉じた後は、このタブから何も言えない
+4. **閉じる**: turn の最後の命令として `python3 .tooling/session-end/close_fork_tab.py` を打つ。会話が終わり、タブが一覧から消える。会話の記録とタブのメモは残る。閉じなかった時は理由が 1 行出るので、操作者に伝えてタブを残す
 
 ## 自動の入れ替えで締める時 (引き金が届いた時)
 

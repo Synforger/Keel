@@ -31,6 +31,8 @@ ok "${out}" 'elapsed: [0-9.]+s$' "所要時間の行"
 
 echo '{"batchcomplete": true}' > "${T}/empty.json"
 ok "$(python3 "${TOOL}" "nothing here" --from-file "${T}/empty.json")" '^find_image: 0 件 \(nothing here\)' "候補が無い"
+echo '{"error": {"code": "search-too-busy", "info": "Try again later."}}' > "${T}/busy.json"
+ok "$(python3 "${TOOL}" "x" --from-file "${T}/busy.json"; echo "rc=$?")" '^find_image: 取れない \(search-too-busy: Try again later\.\).*rc=1$' "断られた応答は 0 件と出さない"
 ok "$(python3 "${TOOL}" "x" --from-file "${T}/no-such.json"; echo "rc=$?")" '^find_image: 取れない .*rc=1$' "読めない応答"
 ok "$(python3 "${TOOL}" " " --from-file "${T}/empty.json"; echo "rc=$?")" '^find_image: 語は空にせず.*rc=2$' "空の語"
 ok "$(python3 "${TOOL}" "x" --count 11 --from-file "${T}/empty.json"; echo "rc=$?")" 'rc=2$' "--count の上限"

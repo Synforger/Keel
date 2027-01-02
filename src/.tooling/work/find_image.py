@@ -50,6 +50,10 @@ def main() -> int:
     except (OSError, ValueError, urllib.error.URLError) as error:
         print(f"find_image: 取れない ({type(error).__name__}: {error})")
         return 1
+    if "error" in response:
+        error = response["error"]
+        print(f"find_image: 取れない ({error.get('code')}: {error.get('info')})")
+        return 1
     hits = image_hits.read_hits(response)
     if not hits:
         print(f"find_image: 0 件 ({args.words})")

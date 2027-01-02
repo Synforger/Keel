@@ -11,7 +11,7 @@ a line `Expectation-change: <where it was decided, or why the old expectation wa
 A line counts as expected when it sits in a test file and belongs to an assertion (`assert`, `expect(`, `XCTAssert`,
 a shell `check` or `[ … ]`, …), including the lines that continue it. A line the diff adds again in the same file, or
 in a test file the PR creates, has moved and is not counted. A statement that begins above the hunk is not seen.
-Tests: tests/test-pr-land.sh
+Tests: tests/test-pr-land-expect.sh
 """
 from __future__ import annotations
 

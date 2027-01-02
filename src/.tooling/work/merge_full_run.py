@@ -51,7 +51,7 @@ Taskfile が読めない時も unknown で、 理由の文が「Taskfile に `ci
 public の repo は、 Actions の push の後は差分だけなので、 型の `ci.yml` の workflow_dispatch を手で起こす。
 `run` の結果は merge-runs.jsonl に載り、 起動の検査 (`merge_runs`・`ci_speed`) が読む。
 記録が書けない時は、 理由を stderr に 1 行出して終了コード 1 で返り、 pr-land は merge を止めない。
-読み書きは `lib/ci_runs_store.py`、 行の中身の判定は `lib/ci_runs.py`。 試験 = tests/test-merge-full-run.sh・tests/test-pr-land.sh
+読み書きは `lib/ci_runs_store.py`、 行の中身の判定は `lib/ci_runs.py`。 試験 = tests/test-merge-full-run.sh・tests/test-pr-land.sh・tests/test-pr-land-repo.sh
 
 負荷の線の読みは `lib/load_line_store.py`、 判定は `lib/load_line.py`。
 

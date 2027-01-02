@@ -6,6 +6,8 @@
 #   bash .tooling/tests/test-pr-land-catch-up.sh
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
+# shellcheck source=helpers/pr_land_per_hour.sh
+. "$(dirname "$0")/helpers/pr_land_per_hour.sh"
 WORK="$(cd -P "$(mktemp -d)" && pwd)"
 trap 'rm -rf "${WORK}"' EXIT
 fails=0
@@ -23,7 +25,7 @@ cat > "${WORK}/gh" <<'GH'
 #!/bin/bash
 S="${FAKE_GH}"
 echo "$*" >> "${S}/calls"
-head="$(cat "${S}/head")"
+read -r head < "${S}/head"
 of() { cat "${S}/$1" 2>/dev/null || echo "$2"; }     # of <file> <無い時の答え>
 path="${2#repos/\{owner\}/\{repo\}/}"
 case "$1 $2" in
@@ -31,9 +33,13 @@ case "$1 $2" in
     "run list") echo 0; exit ;;
     "pr checks")
         [[ "$*" == *startedAt* ]] && exit 0
-        n=$(($(of "n.${head}" 0) + 1)); echo "${n}" > "${S}/n.${head}"
-        line="$(sed -n "${n}p" "${S}/checks.${head}" 2>/dev/null)"
-        echo "${line:-$(tail -n 1 "${S}/checks.${head}" 2>/dev/null || echo '[{"name":"gates","bucket":"pass"}]')}"; exit ;;
+        n=0; [ -f "${S}/n.${head}" ] && read -r n < "${S}/n.${head}"; n=$((n + 1)); echo "${n}" > "${S}/n.${head}"
+        # the n-th line of the head's checks, else the last one; a head with no file has passed
+        line=""; last='[{"name":"gates","bucket":"pass"}]'; i=0
+        if [ -f "${S}/checks.${head}" ]; then
+            while IFS= read -r each; do i=$((i + 1)); last="${each}"; [ "${i}" = "${n}" ] && { line="${each}"; break; }; done < "${S}/checks.${head}"
+        fi
+        echo "${line:-${last}}"; exit ;;
     "pr view")
         case "$*" in
             *headRefOid,baseRefName*) echo "${head} main topic" ;;
@@ -86,8 +92,8 @@ merged_head() { sed -n 's/^api -X PUT .*pulls\/7\/merge .*-f sha=\([0-9a-f]*\).*
 scene hour; echo "${PENDING}" > "${FAKE_GH}/checks.${OWN}"
 mkdir -p "${WORK}/hour-platform/manifest" "${WORK}/hour-platform/tools/r"     # 下の場面が一覧を書き換えるので、 別の一覧を読ませる
 cp "${WORK}/platform/manifest/repos.toml" "${WORK}/hour-platform/manifest/repos.toml"
-(cd "${WORK}" && sleep() { :; } && export -f sleep && unset PR_LAND_INTERVAL \
-    && AGENT_PLATFORM_ROOT="${WORK}/hour-platform" PR_LAND_GH="${WORK}/gh" PR_LAND_TIMEOUT=3600 bash "${LAND}" 7 --repo o/r >/dev/null 2>&1) &
+(cd "${WORK}" && sleep() { echo "sleep $1" >> "${FAKE_GH}/calls"; } && export -f sleep && unset PR_LAND_INTERVAL \
+    && AGENT_PLATFORM_ROOT="${WORK}/hour-platform" PR_LAND_GH="${WORK}/gh" PR_LAND_TIMEOUT="${PER_HOUR_STOP_SEC}" bash "${LAND}" 7 --repo o/r >/dev/null 2>&1) &
 hour_job=$!
 
 # --- 待つ間に base が動いた: 追いつかせて、 新しい先頭の検査だけを待って merge する ---
@@ -156,7 +162,7 @@ land >/dev/null; code=$?
 check "base が動き続けても、 2 回までで merge に着く (exit ${code}、 頼み $(asked) 回)" "$([ "${code}" -eq 0 ] && [ "$(asked)" = 2 ] && [ "$(merged_head)" = "${THIRD}" ]; echo $?)"
 
 wait "${hour_job}"
-times="$(wc -l < "${WORK}/hour/calls" | tr -d ' ')"; base_looks="$(grep -c "compare/main" "${WORK}/hour/calls")"
+times="$(per_hour "${WORK}/hour/calls" .)"; base_looks="$(per_hour "${WORK}/hour/calls" compare/main)"
 check "base を見ても、 1 時間待つ間に gh を呼ぶのは 300 回以下 (${times} 回、 うち base ${base_looks} 回)" "$([ "${base_looks}" -gt 10 ] && [ "${times}" -le 300 ]; echo $?)"
 
 if [ "${fails}" -eq 0 ]; then

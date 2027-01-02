@@ -273,6 +273,7 @@ load.txt
 .tooling/tests/test-pr-land-peer.sh
 .tooling/tests/test-pr-land-expect.sh
 .tooling/tests/helpers/pr_land_fixture.sh   # test-pr-land.sh と test-pr-land-<まとまり>.sh が読む作り物と共通の部品
+.tooling/tests/helpers/pr_land_per_hour.sh   # test-pr-land-checks.sh と test-pr-land-catch-up.sh が読む、 1 時間ぶんの gh の呼びの数え方
 .tooling/tests/test-pr-land-checks.sh
 .tooling/tests/test-pr-land-no-answer.sh
 .tooling/tests/test-pr-land-catch-up.sh

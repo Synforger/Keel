@@ -392,11 +392,32 @@ def child_launch(message: str, parent: dict, child: dict,
     return chosen["model"], chosen["effort"], args, env, notes
 
 
+def renamed_tier(handed: str) -> str | None:
+    """folder の名前が変わった段の今の値。 無い所だけを、 同じ親の段の `names.txt` の呼び名で引く (= 会話の最初の発話には、
+    名前が変わる前の段が残る)。 段の文法でないか、 呼び名がちょうど 1 つの段に当たらなければ None。"""
+    if not is_tier(handed):
+        return None
+    tier = ""
+    for name in handed.split("/")[1::2]:
+        tier = f"{tier}/tiers/{name}" if tier else f"tiers/{name}"
+        if (AGENT / tier).is_dir():
+            continue
+        found = [folder for folder in direct_tiers(AGENT, tier.rpartition("/tiers/")[0])
+                 if fold(name) in map(fold, names_of(folder))]
+        if len(found) != 1:
+            return None
+        tier = found[0].relative_to(AGENT).as_posix()
+    return tier
+
+
 def tier_of(message: str) -> tuple[str, Path]:
     """会話の最初の発話から階層を決める。 返り値 = (`AGENT_TIER` の値, 階層の folder)。 自動の入れ替えの発話・子のタブ・client が立てたタブなら
     封筒が運ぶ階層、 でなければ発話の中の名前 (= `pick_tier`)。 起動も、 再開も、 タブの一覧もこれで決める。"""
     handed = handed_tier(message)
     folder = tier_folder(handed) if handed is not None else None
+    if handed and folder is None:
+        handed = renamed_tier(handed) or handed
+        folder = tier_folder(handed)
     if handed is not None and folder is not None:
         return handed, folder
     if handed is not None:

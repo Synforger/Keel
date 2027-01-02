@@ -16,7 +16,6 @@ main { max-width: 760px; margin: 0 auto; }
 h1 { font-size: 22px; margin: 0 0 8px; }
 h2 { font-size: 18px; margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 h3 { font-size: 16px; margin: 18px 0 4px; }
-p.sub { color: var(--muted); margin: 0 0 20px; }
 a { color: var(--link); }
 ul { padding-left: 20px; }
 li { margin: 6px 0; }
@@ -30,14 +29,13 @@ summary h3 { display: inline; margin: 0; }
 </head>
 <body>
 <main>
-  <nav><a href="../index.html">階層のトップへ</a></nav>
+  <nav><a href="../index.html">全部のタブ</a></nav>
   <h1>{{title}}</h1>
-  <p class="sub">階層: {{tier}}</p>
-  <!-- 何をする所か・動きの図・今 (できた / まだ / 次)・設計図への入口は、ここに根の部品が出す。書くのは隣の top.json
-  (skill explainer-pages の「トップページの頭」)。この html には枝のリンクだけを書く -->
+  <!-- ここに、このタブの用途の物そのものを書く (毎日見る画面・表・図)。開いた時に最初に出る面になる。
+  設計図の面とページ一覧の面は根の部品が分ける。隣の top.json の書き方は skill explainer-pages の「置き場」 -->
 
   <section data-toc-pages>
-  <h2>枝</h2>
+  <h2>ページ</h2>
   <!-- 新しく足した 3 件は、下の空の div に横の目次の部品が出す。中は手で書かない -->
   <div data-toc-new></div>
   <!-- 横の目次の前と次のページと新しく足したページは、この section の中のリンクを順に読む。

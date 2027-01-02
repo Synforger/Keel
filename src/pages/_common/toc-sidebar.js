@@ -3,7 +3,7 @@
  * `<script src="../_common/toc-sidebar.js" defer></script>` を 1 行置くだけ (根の階層のタブの folder のページの場合)。
  * 真値はエージェントの根の pages/_common/ のこの 1 本で、各階層へは写さず、ページが根のこの file を相対 path で直に読む
  * (その 1 行は .claude/skills/explainer-pages/scripts/install_toc.py が足す)。
- *   上のバー: 左の開け閉め (☰)・「ページ › 今の節」・右の開け閉め
+ *   上のバー: 左の開け閉め (☰)・「ページ › 今の節」・右の開け閉め。下へ読み進む間は隠れ、上へ戻すと出る
  *   ページの頭: 「階層 › タブ › folder › このページ」の道しるべ
  *   左: 階層のページの木「階層 → タブ → (folder) → ページ」。出どころは階層の `pages/_toc.json`
  *       (.claude/skills/explainer-pages/scripts/install_toc.py が書く)。タブの名前はタブのトップの題、ページの名前はページの題。
@@ -44,6 +44,8 @@
   var ACTIVE_OFFSET_PX = BAR_HEIGHT_PX + 56;
   var STORE_LEFT = "toc-sidebar:left";
   var STORE_RIGHT = "toc-sidebar:right";
+  /** a move of the page shorter than this does not hide or bring back the bar [px] */
+  var TURN_PX = 12;
   /** 枝の開け閉めを覚える鍵の頭 (後ろに階層の pages/ の URL を付ける。pages/ の外のページはトップの URL) */
   var STORE_BRANCHES = "toc-sidebar:branches:";
   /** 「新しく足したページ」に出す数の上限 */
@@ -80,6 +82,8 @@
     "--tsb-muted:var(--muted,color-mix(in srgb,var(--tsb-fg) 70%,var(--tsb-bg)));--tsb-mark:color-mix(in srgb,var(--tsb-fg) 14%,var(--tsb-bg));}",
     ".tsb-bar{position:fixed;top:0;left:0;right:0;height:" + BAR_HEIGHT_PX + "px;z-index:60;display:flex;align-items:center;gap:8px;padding:0 10px;",
     "background:var(--tsb-bg);color:var(--tsb-fg);border-bottom:1px solid var(--line,GrayText);font:14px/1.4 system-ui,sans-serif;box-sizing:border-box;}",
+    // read downwards the bar is out of the way, and a turn back up brings it again
+    ".tsb-bar,.tsb-side{transition:transform .2s,top .2s;} body.tsb-reading:not(.tsb-drawer) .tsb-bar{transform:translateY(-100%);} body.tsb-reading:not(.tsb-drawer) .tsb-side{top:0;}",
     ".tsb-bar button{flex:none;font:inherit;background:none;border:1px solid var(--line,GrayText);color:inherit;border-radius:6px;padding:4px 10px;cursor:pointer;}",
     ".tsb-bar button[aria-pressed=true]{background:var(--tsb-mark);font-weight:600;}",
     ".tsb-where{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}",
@@ -726,11 +730,18 @@
       keepVisible(left, leftLocal.links[index]);
       keepVisible(right, rightLocal.links[index]);
     }
+    var turnedAt = window.scrollY;
+    function moveBar() {
+      var at = Math.max(window.scrollY, 0);
+      if (at > BAR_HEIGHT_PX && Math.abs(at - turnedAt) < TURN_PX) { return; }
+      body.classList.toggle("tsb-reading", at > BAR_HEIGHT_PX && at > turnedAt);
+      turnedAt = at;
+    }
     var pending = false;
     window.addEventListener("scroll", function () {
       if (!pending) {
         pending = true;
-        window.requestAnimationFrame(function () { pending = false; update(); });
+        window.requestAnimationFrame(function () { pending = false; update(); moveBar(); });
       }
     }, { passive: true });
     window.addEventListener("resize", function () { applyState(); shown = -2; update(); });

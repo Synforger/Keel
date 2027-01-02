@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生きているタブ 1 つずつについて、メモから開くトップページが決まった形か (頭の中身・設計図・直下・link) を確かめる。
+"""生きているタブ 1 つずつについて、メモから開くトップページが決まった形か (面の中身・設計図・直下・link) を確かめる。
 
 使い方:
 - `python3 tab_tops.py` (起動と締めの検査 steps.sh が呼ぶ): 起動した階層のタブだけを見て 1 行 `tab_tops: <形の揃わないタブの数> (…)`。
@@ -8,7 +8,7 @@
 
 見る相手は、`tabs list` で階層が分かる (`normal` と `tiers/…`) この機械のタブのうち、子のタブと fork を除く物
 (子と fork は自分のページを持たず、メモは元のタブのページを開く)。1 本ごとの判定は skill `explainer-pages` の
-check-tab-links.py (頭の中身は同じ folder の tab_top.py) で、ここでは足さない。階層に設計図が無い物だけをここで数える。
+check-tab-links.py (面の中身は同じ folder の tab_top.py) で、ここでは足さない。階層に設計図が無い物だけをここで数える。
 """
 
 from __future__ import annotations
@@ -86,13 +86,17 @@ def problems_of(root: Path, tab: Tab, check) -> list[str]:
 
 def table(root: Path, tabs: list[Tab], check) -> tuple[list[str], int]:
     """全部のタブを並べた表と、揃わないタブの数。"""
-    lines = ["| タブ | 階層 | 揃っているか | 抜け |", "|---|---|---|---|"]
+    sys.path.insert(0, str(root / SCRIPTS))
+    from tab_top import main_of  # noqa: PLC0415 - it lies in the skill of the root that is looked at
+
+    lines = ["| タブ | 階層 | 最初の面 | 揃っているか | 抜け |", "|---|---|---|---|---|"]
     bad = 0
     for tab in sorted(tabs, key=lambda each: (each.tier != NORMAL_TIER, each.tier)):
         problems = problems_of(root, tab, check)
         bad += bool(problems)
         said = "<br>".join(problems).replace("|", "\\|")
-        lines.append(f"| {tab.name} | {tab.tier} | {'⬜' if problems else '✅'} | {said} |")
+        shown = main_of((root if tab.tier == NORMAL_TIER else root / tab.tier) / "pages" / tab.id).replace("|", "\\|")
+        lines.append(f"| {tab.name} | {tab.tier} | {shown or '(まだ)'} | {'⬜' if problems else '✅'} | {said} |")
     return lines, bad
 
 

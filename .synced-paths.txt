@@ -155,6 +155,7 @@ templates/claude-parent.json
 .tooling/lib/dep_audit_store.py   # dep_audit_run・dep_audit_status が読む
 .tooling/lib/pr_workflows.py   # pr-land が読む
 .tooling/lib/platform_tool.py   # pr-land が merge の後に、 器の道具かを読む
+.tooling/lib/pr_catch_up.py   # pr-land が、 待つ間に動いた base へ PR を追いつかせる
 .tooling/lib/check_durations.py   # pr-land が、 検査を 1 分を超えて待った時に長かった検査を読む
 .tooling/lib/expectation_change.py   # pr-land が、 題が fix の PR が試験の期待の行を変えていないかを読む
 
@@ -262,6 +263,7 @@ load.txt
 .tooling/tests/test-loft-pages-line.sh
 .tooling/tests/test-pr-land.sh
 .tooling/tests/test-pr-land-checks.sh
+.tooling/tests/test-pr-land-catch-up.sh
 .tooling/tests/test-land-batch.sh
 .tooling/tests/helpers/land_batch_fakes.py   # test-land-batch の gh と pr-land の代わり
 .tooling/tests/test-merge-full-run.sh

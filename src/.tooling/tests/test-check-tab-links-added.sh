@@ -39,7 +39,7 @@ page() { # <path> [body]
 }
 # the head of a top page, so that the only findings are those this test makes: <tab folder>
 head_of() {
-    printf '%s\n' '{"updated": "2027-01-01", "what": "w", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}' > "$1/top.json"
+    printf '%s\n' '{"updated": "2027-01-01", "what": "w", "main": "m", "flow_title": "f", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}' > "$1/top.json"
 }
 agit() { git -C "${AGENT}" "$@"; }
 commit_at() { # <days ago> <message> <path...>

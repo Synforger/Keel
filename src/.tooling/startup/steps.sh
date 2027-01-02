@@ -468,7 +468,7 @@ step_pages_orphans() {
 }
 
 step_tab_tops() {
-    # 起動した階層のタブのトップページ (= メモから開くページ) が決まった形か (= 頭の中身・設計図・直下・link。判定は tab_tops.py)
+    # 起動した階層のタブのトップページ (= メモから開くページ) が決まった形か (= 面の中身・設計図・直下・link。判定は tab_tops.py)
     if [ -f .tooling/startup/tab_tops.py ]; then
         python3 .tooling/startup/tab_tops.py
     fi

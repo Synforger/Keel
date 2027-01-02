@@ -2,7 +2,7 @@
 一覧は `pages/` からいつでも作り直せる物なので、git に載せない。
 
 中身は `{"title": 階層のトップの題, "design": {"purpose", "answer_count"}, "tabs": [{"folder", "title", "top", "pages": [{"path", "title"}]}]}`。
-- `design` は階層の設計図 `design/design.json` の「何のためか」の答えと、答えの在る問いの数。設計図の無い階層は null。タブのトップページの頭
+- `design` は階層の設計図 `design/design.json` の「何のためか」の答えと、答えの在る問いの数。設計図の無い階層は null。タブのトップページの設計図の面
   (`pages/_common/tab-top.js`) が読む (ページから読める file は、自分の folder とこの一覧に限られるため)
 - `path` と `top` は `pages/` からの相対。`top` はタブのトップ `index.html` で、無いタブは null
 - タブの `title` はトップの `<title>` (無ければ folder 名)、ページの `title` は `<title>` (無ければ file 名)

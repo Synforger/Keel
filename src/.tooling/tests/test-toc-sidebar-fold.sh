@@ -83,12 +83,7 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
     var design = nav.querySelector(".tsb-design > ol > li > a");
     var entry = document.querySelector("main h1 + .tsb-design-entry a");
     var crumbs = document.querySelector(".tsb-crumbs");
-    var top = document.querySelector("main .tt");
-    var texts = function (selector) { return [].map.call(top.querySelectorAll(selector), function (node) { return node.textContent; }); };
     return {
-      top: top ? { what: texts(".tt-what")[0], flow: texts(".tt-box b"), columns: texts(".tt-col"),
-                   design: texts(".tt-design span")[0] || null, numbers: texts(".tt-numbers b"), folded: top.tagName === "DETAILS" && !top.open,
-                   now: [].map.call(top.querySelectorAll(":scope > .tt-cap"), function (node) { return node.textContent; }).pop() } : null,
       design: design ? { label: design.textContent, href: design.getAttribute("href").replace(/^.*\/pages\//, ""),
                          top: nav.firstElementChild === design.closest(".tsb-design"),
                          here: design.classList.contains("tsb-here"),
@@ -100,6 +95,20 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
       branches: branches,
       fresh: fresh ? [].map.call(fresh.querySelectorAll("a"), function (a) { return a.firstChild.textContent.trim(); }) : [],
       freshBeforeTree: !!(fresh && firstBranch && (fresh.compareDocumentPosition(firstBranch) & Node.DOCUMENT_POSITION_FOLLOWING))
+    };
+  }
+  /** What the top page of a tab shows: the row of faces, and for the face that is shown its words. */
+  function collectTop() {
+    var texts = function (selector) { return [].map.call(document.querySelectorAll(selector), function (node) { return node.textContent; }); };
+    var shown = function (node) { return node.getClientRects().length > 0; };
+    return {
+      faces: texts(".tt-row a"), current: texts(".tt-row a[aria-current]"),
+      bar: !!document.querySelector(".tsb-bar, .tsb-side"),
+      captions: [].filter.call(document.querySelectorAll(".tt-cap"), shown).map(function (node) { return node.textContent; }),
+      boxes: [].filter.call(document.querySelectorAll(".tt-col"), shown).map(function (node) { return node.textContent; }),
+      what: texts(".tt-what")[0], flow: texts(".tt-box b"), numbers: texts(".tt-numbers b"),
+      design: [].map.call(document.querySelectorAll(".tt-design"), function (node) { return node.getAttribute("href").replace(/^.*\/pages\//, ""); })[0] || null,
+      visible: [].filter.call(document.querySelectorAll("main a, main p"), shown).map(function (node) { return node.textContent; })
     };
   }
   function write(result) {
@@ -119,8 +128,9 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
   var tries = 0;
   var timer = setInterval(function () {
     tries += 1;
-    if (!document.querySelector(".tsb-left .tsb-branch") && tries < TRIES) { return; }
+    if (!document.querySelector(".tsb-left .tsb-branch, .tt-design, .tt-col") && tries < TRIES) { return; }
     clearInterval(timer);
+    if (document.querySelector(".tt-row")) { setTimeout(function () { write(collectTop()); }, SETTLE_MS); return; }
     if (!document.querySelector(".tsb-left")) { write({ error: "no sidebar" }); return; }
     var click = /click=(.+)/.exec(decodeURIComponent(location.hash));
     if (click) { clickBranch(click[1]); }
@@ -142,13 +152,15 @@ page() {
         "$2" "$2" "${3:-}" "${up}" "${up}" > "${path}"
 }
 
+day() { python3 -I -c 'import sys; from datetime import date, timedelta; print(date.today() - timedelta(days=int(sys.argv[1])))' "$1"; }
+
 page index.html "Fixture tier"
-page ses_tab/index.html "Tab A" '<section data-toc-pages>
-<a href="model/a.html" data-added="2026-12-01">Model A</a>
-<a href="model/b.html" data-added="2026-12-02">Model B</a>
-<a href="verify/c.html" data-added="2026-12-03">Verify C</a>
-<a href="verify/d.html" data-added="2026-12-04">Verify D</a>
-<a href="e.html">Top E</a></section>'
+page ses_tab/index.html "Tab A" "<section data-toc-pages>
+<a href='model/a.html' data-added='$(day 5)'>Model A</a>
+<a href='model/b.html' data-added='$(day 4)'>Model B</a>
+<a href='verify/c.html' data-added='$(day 40)'>Verify C</a>
+<a href='verify/d.html' data-added='$(day 2)'>Verify D</a>
+<a href='e.html'>Top E</a></section>"
 page ses_tab/model/a.html "Model A"
 page ses_tab/model/b.html "Model B"
 page ses_tab/verify/c.html "Verify C"
@@ -209,7 +221,7 @@ check "the branches are the tier, both tabs and the three folders" \
 check "only the branches that hold the current page start open" \
     "['Fixture tier', 'Tab A', 'model']" "$(open_names "${T}/first.json")"
 check "the other tab and the other folders start folded" "['verify', 'Tab B', 'other']" "$(folded_names "${T}/first.json")"
-check "the newest three dated pages are listed, newest first" "['Verify D', 'Verify C', 'Model B']" "$(value "${T}/first.json" 'd["fresh"]')"
+check "the newest pages are listed, newest first, and one added long ago is not" "['Verify D', 'Model B', 'Model A']" "$(value "${T}/first.json" 'd["fresh"]')"
 check "the new pages come above the tree" "True" "$(value "${T}/first.json" 'd["freshBeforeTree"]')"
 check "a tier without a design page shows no row for it" "(None, None)" "$(value "${T}/first.json" '(d["design"], d["entry"])')"
 
@@ -254,31 +266,41 @@ check "without _toc.json the folders still carry a fold mark" "True" \
 check "without _toc.json only the folder that holds the current page starts open" \
     "['model']" "$(value "${T}/nolist.json" '[b["name"] for b in d["branches"] if b["name"] in ("model", "verify") and b["expanded"] == "true"]')"
 
-# --- the head of a tab's top page ------------------------------------------------------------------
+# --- the faces of a tab's top page -----------------------------------------------------------------
 cat > "${PAGES}/_toc.json" <<'JSON'
 {"title": "Fixture tier", "design": {"purpose": "the purpose on the design page", "answer_count": 4}, "tabs": []}
 JSON
 cat > "${PAGES}/ses_tab/top.json" <<'JSON'
-{"updated": "2027-01-01", "flow": [{"name": "in"}, {"name": "work", "note": "x"}, {"name": "out", "href": "e.html"}],
- "numbers": [{"label": "pages", "value": "5"}], "done": ["one", {"text": "two", "href": "e.html"}], "open": [], "next": ["three"]}
+{"main": "m", "updated": "2027-01-01", "flow_title": "the order of the work", "flow": [{"name": "in"}, {"name": "work", "note": "x"}, {"name": "out", "href": "e.html"}],
+ "numbers": [{"label": "pages", "value": "5"}], "waiting": ["answer me"], "done": ["one", {"text": "two", "href": "e.html"}], "open": [], "next": ["three"]}
 JSON
 probe c ses_tab/index.html > "${T}/top.json"
-check "the head takes the purpose from the tier's design page" "the purpose on the design page" "$(value "${T}/top.json" 'd["top"]["what"]')"
-check "the head draws the boxes of the flow in order" "['in', 'work', 'out']" "$(value "${T}/top.json" 'd["top"]["flow"]')"
-check "the head shows done, not yet and next, and says so where nothing is written" \
-    "['できたonetwo', 'まだまだ書かれていません', '次three']" "$(value "${T}/top.json" 'd["top"]["columns"]')"
-check "the head shows the numbers" "['5']" "$(value "${T}/top.json" 'd["top"]["numbers"]')"
-check "the head leads to the design page" "True" "$(value "${T}/top.json" '"4 の問い" in d["top"]["design"]')"
+check "a tab's top page has the three faces and opens on the first" "(['今', '設計図', 'ページ一覧'], ['今'])" "$(value "${T}/top.json" '(d["faces"], d["current"])')"
+check "neither the bar nor the lists stand on a tab's top page" "False" "$(value "${T}/top.json" 'd["bar"]')"
+check "with no content of its own the first face shows what waits, then next and done, and no empty box" \
+    "['あなたの返事を待っている事answer me', '次にやる事three', 'できた事onetwo']" "$(value "${T}/top.json" 'd["boxes"]')"
+check "the first face shows the numbers" "['5']" "$(value "${T}/top.json" 'd["numbers"]')"
+check "the pages are not on the first face" "False" "$(value "${T}/top.json" '"Model A" in d["visible"]')"
+probe c ses_tab/index.html '#tt-design' > "${T}/top-design.json"
+check "the address opens the design face: the purpose, and the flow under its own title" \
+    "(['設計図'], ['何をする所か', 'the order of the work'], 'the purpose on the design page', ['in', 'work', 'out'], 'design/index.html')" \
+    "$(value "${T}/top-design.json" '(d["current"], d["captions"], d["what"], d["flow"], d["design"])')"
+probe c ses_tab/index.html '#tt-pages' > "${T}/top-pages.json"
+check "the address opens the face of the pages" "(['ページ一覧'], True, [])" "$(value "${T}/top-pages.json" '(d["current"], "Model A" in d["visible"], d["boxes"])')"
+page ses_other/index.html "Tab B" '<p id="own">what this tab is for</p><section data-toc-pages><a href="other/x.html">Other X</a></section>'
+cp "${PAGES}/ses_tab/top.json" "${PAGES}/ses_other/top.json"
+probe c ses_other/index.html > "${T}/own.json"
+check "a page with its own content opens on that alone" "(['what this tab is for'], [])" \
+    "$(value "${T}/own.json" '([t for t in d["visible"] if t not in d["faces"]], d["boxes"])')"
+probe c ses_other/index.html '#tt-design' > "${T}/own-design.json"
+check "and shows where it stands on the design face" "3" "$(value "${T}/own-design.json" 'len(d["boxes"])')"
+rm "${PAGES}/ses_other/top.json"
+page ses_other/index.html "Tab B"
 probe c ses_other/index.html > "${T}/top-empty.json"
-check "a tab that wrote no top.json still gets the head" "True" "$(value "${T}/top-empty.json" 'd["top"]["columns"][0].endswith("まだ書かれていません")')"
-check "a head that does not ask for it is open" "False" "$(value "${T}/top.json" 'd["top"]["folded"]')"
-sed -i.bak 's/^{/{"fold": true, /' "${PAGES}/ses_tab/top.json"
-probe c ses_tab/index.html > "${T}/top-fold.json"
-check "a head that asks for it is folded, with the same content" "(True, '今2027-01-01 の時点')" \
-    "$(value "${T}/top-fold.json" '(d["top"]["folded"], d["top"]["now"])')"
+check "a tab that wrote nothing says so in one line" "([], ['今の進みはまだ書かれていません'])" \
+    "$(value "${T}/top-empty.json" '(d["boxes"], [t for t in d["visible"] if t not in d["faces"]])')"
 probe c ses_tab/e.html > "${T}/top-none.json"
-check "a page that is not a tab's top has no head" "None" "$(value "${T}/top-none.json" 'd["top"]')"
+check "a page that is not a tab's top has no faces" "None" "$(value "${T}/top-none.json" 'd.get("faces")')"
 
-[ "${fail}" -eq 0 ] || true
 echo "test-toc-sidebar-fold: ${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

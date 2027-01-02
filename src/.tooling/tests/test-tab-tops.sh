@@ -36,7 +36,7 @@ top() { printf '%s\n' "$2" > "$1/top.json"; } # <tab folder> <json>
 run_check() { python3 -I "${SCRIPTS}/check-tab-links.py" "$1" > "${T}/out" 2>&1; }
 run_tops() { AGENT_TIER="$1" TAB_TOPS_TABS="${T}/tabs" python3 "${ROOT}/.tooling/startup/tab_tops.py" --root "${AGENT}" "${@:2}" > "${T}/out" 2>&1; }
 
-GOOD='{"updated": "2027-01-01", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}'
+GOOD='{"main": "what is looked at", "updated": "2027-01-01", "flow_title": "f", "flow": [{"name": "a"}, {"name": "b"}, {"name": "c"}], "done": ["d"], "open": [], "next": ["n"]}'
 
 mkdir -p "${SCRIPTS}" "${AGENT}/pages/_common" "${AGENT}/.tooling"
 cp "${ROOT}/.claude/skills/explainer-pages/scripts"/*.py "${SCRIPTS}/"
@@ -74,14 +74,14 @@ run_check "${TAB}"
 check "a list written before the design page is named" has "一覧 _toc.json が古く"
 python3 -I "${SCRIPTS}/install_toc.py" --all-tiers > "${T}/out"
 check "every tier's list is rebuilt in one call" cmp -s "${AGENT}/pages/_toc.json" "${T}/list.json"
-top "${TAB}" "${GOOD%\}}, \"fold\": \"yes\"}"
+top "${TAB}" '{"main": "m"}'
 run_check "${TAB}"
-check "a fold that is no yes or no is named" has "fold は true か false"
+check "a tab that writes only what stands first passes" has "ok: "
 
-top "${TAB}" '{"updated": "yesterday", "flow": [{"name": "a"}], "done": [], "open": ["1","2","3","4","5","6","7"], "next": [{"text": "x", "href": "gone.html"}]}'
+top "${TAB}" '{"updated": "yesterday", "flow": [{"name": "a"}], "open": ["1","2","3","4","5","6","7"], "next": [{"text": "x", "href": "gone.html"}]}'
 run_check "${TAB}"
-check "a flow of too few boxes is named" has "flow (動きの図)"
-check "an empty done is named" has "done が空"
+check "a flow of too few boxes is named" has "flow (仕事の流れの図)"
+check "a tab that does not say what stands first is named" has "main (最初の面"
 check "too many lines are named" has "open が 7 行"
 check "a line that leads nowhere is named" has "リンクの先が無い: gone.html"
 check "a day that is no date is named" has "updated が YYYY-MM-DD"
@@ -127,7 +127,7 @@ check "the startup line counts the tab of its own tier" has "tab_tops: 1 (One: "
 run_tops tiers/low
 check "a tier whose tabs are in form counts none" has "tab_tops: 0"
 run_tops normal --all
-check "the table holds the tabs of every tier" has "| Two | tiers/low | ✅ |"
+check "the table holds the tabs of every tier" has "| Two | tiers/low | what is looked at | ✅ |"
 check "the table leaves out a child, another agent and another machine" has "タブ 2 本のうち、揃っていない物 1 本"
 rm -r "${AGENT}/tiers/low/pages/design"
 run_tops tiers/low

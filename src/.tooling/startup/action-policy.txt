@@ -341,7 +341,7 @@
   - tab_tops >= 1 -> the page that opens from the memo of a tab of this tier is not in the common form (its head
     top.json is missing, out of form or old, the tier has no design page, files lie loose beside the top page, or a
     link is broken). Run `python3 -I .claude/skills/explainer-pages/scripts/check-tab-links.py <the tab's folder>`
-    for every line, and settle all of them in this session by skill explainer-pages § トップページの頭
+    for every line, and settle all of them in this session by skill explainer-pages § 置き場 (トップページの 3 つの面の行)
     (UNKNOWN -> say the check did not run)
 
 @ page_list: | ^page_list: FAILED

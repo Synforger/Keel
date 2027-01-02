@@ -1,7 +1,7 @@
 """説明のページに横の目次の部品を読む 1 行を入れる (説明のページを置いた後と、階層の pages/ を作った後に、人かエージェントが呼ぶ)。
 
 使い方: `python3 -I install_toc.py <ページの file か folder>...`、一覧だけを書き直す時は
-`python3 -I install_toc.py --tier-only <階層の folder>...`。folder なら中の `*.html` を全部。`_archive/` の下のページは、行を新しくは足さず、在る行だけを根の部品へ直す (写しを消した後に目次が切れないように)。
+`python3 -I install_toc.py --tier-only <階層の folder>...`、全部の階層なら `python3 -I install_toc.py --all-tiers`。folder なら中の `*.html` を全部。`_archive/` の下のページは、行を新しくは足さず、在る行だけを根の部品へ直す (写しを消した後に目次が切れないように)。
 
 する事:
 1. ページの `</body>` の前に、エージェントの根の `pages/_common/toc-sidebar.js` を読む 1 行を足す。
@@ -20,7 +20,9 @@
    この file の置き場からは決まらないので、元には人が書き出し先から見た path で 1 行を入れる
 6. 行を入れたページの階層の一覧 `pages/_toc.json` (= 横の目次の左の木の出どころ。中身は toc_list.py) を、
    `pages/` の今の中身と食い違えば書き直し、`toc: <path>` を出す。`--tier-only` はページに触らず一覧だけを書き直す
-   (ページを消した・題を変えた後と、起動の検査 startup-status.sh が起動した階層の分に打つ)。一覧は git に載せない生成物
+   (ページを消した・題を変えた後と、起動の検査 startup-status.sh が起動した階層の分に打つ)。`--all-tiers` は同じ事を全部の階層に
+   する (型の取り込み sync-from-base.sh が最後に打つ。一覧の形が道具の版で変わった時に、まだ起動していない階層のページが
+   古い一覧を読まないように)。一覧は git に載せない生成物
 
 小さな道具なので、読み書きと判定を 1 file に入れている (規則の「役割ごとに file」から外れる理由)。
 """
@@ -48,6 +50,8 @@ GIT_LINK_PREFIX = "gitdir:"
 WORKTREES_FOLDER = "worktrees"
 PAGES_FOLDER = "pages"
 TIER_ONLY_OPTION = "--tier-only"
+ALL_TIERS_OPTION = "--all-tiers"
+TIERS_FOLDER = "tiers"
 
 
 def tier_of(page: Path) -> Path:
@@ -166,13 +170,25 @@ def update_tiers(tiers: list[Path]) -> int:
     return 1 if failed else 0
 
 
+def all_tiers(folder: Path) -> list[Path]:
+    """folder と、その下の何段でも続く `tiers/<名前>/` のうち、`pages/` を持つ階層。`_` で始まる雛形としまった物は除く。"""
+    found = [folder] if (folder / PAGES_FOLDER).is_dir() else []
+    below = folder / TIERS_FOLDER
+    for tier in sorted(below.iterdir()) if below.is_dir() else []:
+        if tier.is_dir() and not tier.name.startswith(("_", ".")):
+            found += all_tiers(tier)
+    return found
+
+
 def main() -> int:
     """引数の file と folder のページに部品を入れて 1 本ずつ結果を出し、その階層の一覧を書き直す。"""
     arguments = sys.argv[1:]
+    if arguments == [ALL_TIERS_OPTION]:
+        return update_tiers(all_tiers(AGENT_DIR))
     is_tier_only = bool(arguments) and arguments[0] == TIER_ONLY_OPTION
     targets = [Path(arg).expanduser() for arg in (arguments[1:] if is_tier_only else arguments)]
     if not targets:
-        print(f"使い方: python3 -I install_toc.py <ページの file か folder>... | {TIER_ONLY_OPTION} <階層の folder>...",
+        print(f"使い方: python3 -I install_toc.py <ページの file か folder>... | {TIER_ONLY_OPTION} <階層の folder>... | {ALL_TIERS_OPTION}",
               file=sys.stderr)
         return 2
     if is_tier_only:

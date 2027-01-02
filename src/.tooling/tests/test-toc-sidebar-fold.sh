@@ -87,7 +87,8 @@ cat > "${PAGES}/_common/probe.js" <<'JS'
     var texts = function (selector) { return [].map.call(top.querySelectorAll(selector), function (node) { return node.textContent; }); };
     return {
       top: top ? { what: texts(".tt-what")[0], flow: texts(".tt-box b"), columns: texts(".tt-col"),
-                   design: texts(".tt-design span")[0] || null, numbers: texts(".tt-numbers b") } : null,
+                   design: texts(".tt-design span")[0] || null, numbers: texts(".tt-numbers b"), folded: top.tagName === "DETAILS" && !top.open,
+                   now: [].map.call(top.querySelectorAll(":scope > .tt-cap"), function (node) { return node.textContent; }).pop() } : null,
       design: design ? { label: design.textContent, href: design.getAttribute("href").replace(/^.*\/pages\//, ""),
                          top: nav.firstElementChild === design.closest(".tsb-design"),
                          here: design.classList.contains("tsb-here"),
@@ -270,26 +271,11 @@ check "the head shows the numbers" "['5']" "$(value "${T}/top.json" 'd["top"]["n
 check "the head leads to the design page" "True" "$(value "${T}/top.json" '"4 の問い" in d["top"]["design"]')"
 probe c ses_other/index.html > "${T}/top-empty.json"
 check "a tab that wrote no top.json still gets the head" "True" "$(value "${T}/top-empty.json" 'd["top"]["columns"][0].endswith("まだ書かれていません")')"
-probe c ses_tab/e.html > "${T}/top-none.json"
-check "a page that is not a tab's top has no head" "None" "$(value "${T}/top-none.json" 'd["top"]')"
-
-# --- the head of a tab's top page ------------------------------------------------------------------
-cat > "${PAGES}/_toc.json" <<'JSON'
-{"title": "Fixture tier", "design": {"purpose": "the purpose on the design page", "answer_count": 4}, "tabs": []}
-JSON
-cat > "${PAGES}/ses_tab/top.json" <<'JSON'
-{"updated": "2027-01-01", "flow": [{"name": "in"}, {"name": "work", "note": "x"}, {"name": "out", "href": "e.html"}],
- "numbers": [{"label": "pages", "value": "5"}], "done": ["one", {"text": "two", "href": "e.html"}], "open": [], "next": ["three"]}
-JSON
-probe c ses_tab/index.html > "${T}/top.json"
-check "the head takes the purpose from the tier's design page" "the purpose on the design page" "$(value "${T}/top.json" 'd["top"]["what"]')"
-check "the head draws the boxes of the flow in order" "['in', 'work', 'out']" "$(value "${T}/top.json" 'd["top"]["flow"]')"
-check "the head shows done, not yet and next, and says so where nothing is written" \
-    "['できたonetwo', 'まだまだ書かれていません', '次three']" "$(value "${T}/top.json" 'd["top"]["columns"]')"
-check "the head shows the numbers" "['5']" "$(value "${T}/top.json" 'd["top"]["numbers"]')"
-check "the head leads to the design page" "True" "$(value "${T}/top.json" '"4 の問い" in d["top"]["design"]')"
-probe c ses_other/index.html > "${T}/top-empty.json"
-check "a tab that wrote no top.json still gets the head" "True" "$(value "${T}/top-empty.json" 'd["top"]["columns"][0].endswith("まだ書かれていません")')"
+check "a head that does not ask for it is open" "False" "$(value "${T}/top.json" 'd["top"]["folded"]')"
+sed -i.bak 's/^{/{"fold": true, /' "${PAGES}/ses_tab/top.json"
+probe c ses_tab/index.html > "${T}/top-fold.json"
+check "a head that asks for it is folded, with the same content" "(True, '今2027-01-01 の時点')" \
+    "$(value "${T}/top-fold.json" '(d["top"]["folded"], d["top"]["now"])')"
 probe c ses_tab/e.html > "${T}/top-none.json"
 check "a page that is not a tab's top has no head" "None" "$(value "${T}/top-none.json" 'd["top"]')"
 

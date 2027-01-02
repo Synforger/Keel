@@ -3,11 +3,12 @@
  * now (done / not yet / next), and the way into the design page of its tier. A page does not name this file:
  * toc-sidebar.js, which every page reads, loads it on the top page of a tab.
  * What it shows:
- *   `<tab>/top.json`          written by the tab: {"what", "flow", "done", "open", "next", "numbers", "updated"}
+ *   `<tab>/top.json`          written by the tab: {"what", "flow", "done", "open", "next", "numbers", "updated", "fold"}
  *                             (the form and its check: .claude/skills/explainer-pages/scripts/tab_top.py)
  *   `pages/_toc.json`         its `design`: the purpose written on the tier's design page, used when `what` is left out, so
  *                             that the sentence stands in one place (the page server lets a page read this list, not the
  *                             design page's own file)
+ * With `fold` the head is one line that opens when pressed, for a tab whose top page is itself a screen looked at every day.
  * Nothing is written back. A tab with no top.json says so in the place of its state, so that a gap is seen.
  * Colours are the page's own --bg, --fg, --line, --link, --card and --muted.
  */
@@ -18,6 +19,8 @@
   var LIST_FILE = "_toc.json";
   /** the three columns of the state: the key in top.json and the caption */
   var COLUMNS = [["done", "できた"], ["open", "まだ"], ["next", "次"]];
+  /** the one line of a folded head */
+  var FOLDED_CAPTION = "このタブの今と設計図";
   var NOT_WRITTEN = "まだ書かれていません";
 
   var CSS = [
@@ -41,6 +44,7 @@
     ".tt-design{display:flex;align-items:baseline;gap:10px;padding:12px 16px;border:1.5px solid var(--tt-link);border-radius:10px;text-decoration:none;background:var(--tt-card);}",
     ".tt-design b{font-size:16px;flex:none;} .tt-design span{color:var(--tt-muted);font-size:13.5px;}",
     ".tt-date{float:right;font-weight:400;}",
+    "details.tt{margin:8px 0 16px;} .tt summary{cursor:pointer;font-size:13.5px;color:var(--tt-muted);} .tt[open] summary{margin-bottom:12px;}",
     /* the list of pages below the head reads the same on every tab */
     "[data-toc-pages]{font:15px/1.65 system-ui,sans-serif;} [data-toc-pages] h2{font-size:18px;margin:28px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line,GrayText);}",
     "[data-toc-pages] h3{font-size:15.5px;margin:16px 0 4px;} [data-toc-pages] ul{margin:0;padding-left:20px;} [data-toc-pages] li{margin:4px 0;}",
@@ -133,7 +137,8 @@
       style.textContent = CSS;
       document.head.appendChild(style);
 
-      var head = element("section", "tt");
+      var head = element(top.fold ? "details" : "section", "tt");
+      if (top.fold) { head.appendChild(element("summary", "", FOLDED_CAPTION)); }
       head.setAttribute("aria-label", "このタブの今");
       head.appendChild(element("p", "tt-what", top.what || (design && design.purpose) || "何をする所か: " + NOT_WRITTEN));
       if (top.flow && top.flow.length) {

@@ -538,6 +538,13 @@ said_picks '部品を直す' normal "names.txt の # の行は呼び名になら
 said_picks 'おはよう' normal "names.txt の空行は、 何にでも当たる名前にならない"
 said_picks '材料を直す' "${W}" "コメントと空行の間の行は呼び名になる"
 
+# 段の folder の名前を変えた後も、 会話の最初の発話には前の段が残る。 前の名前を呼び名に残せば、 同じ段で起動する
+aliased_setup '部品\n'
+printf '%s\n<session-rollover phase="start">\ntier=%s\nmode=continue\n</session-rollover>' "${ROLLED}" "$(dirname "${W}")/部品" > "${T}/msg"
+launch --first-message-file "${T}/msg"
+check "引き継いだ階層の folder の名前が変わっていたら、 呼び名で今の段に決まる" has "${T}/out/env" "AGENT_TIER=${W}"
+check "呼び名で決まった時は、 決め直しを言わない" [ "$(grep -c "引き継いだ階層が見つかりません" "${T}/out/stderr")" = 0 ]
+
 tiers_setup
 said_picks '部品を直す' normal "names.txt の無い段は、 呼び名の無いまま今までどおり"
 

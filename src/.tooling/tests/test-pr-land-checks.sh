@@ -1,10 +1,12 @@
 #!/bin/bash
 # test-pr-land-checks.sh - pr-land.sh は、 検査を読めない token では「検査なし」 として待たずに、 理由つきで止まる。
-# merge の前で終わる場面だけなので repo も送りも持たず、 作り物の gh 1 つで通す (= 着地の側は test-pr-land.sh)。 FAIL 1 行ずつ。
+# merge の前で終わる場面だけなので repo も送りも持たず、 作り物の gh 1 つで通す (= 着地の側は test-pr-land.sh と test-pr-land-<まとまり>.sh)。 FAIL 1 行ずつ。
 #
 #   bash .tooling/tests/test-pr-land-checks.sh
 set -u
 LAND="$(cd "$(dirname "$0")/.." && pwd)/work/pr-land.sh"
+# shellcheck source=helpers/pr_land_per_hour.sh
+. "$(dirname "$0")/helpers/pr_land_per_hour.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 fails=0
@@ -40,6 +42,20 @@ land() {    # land <gh が stderr に出す文>
 asked() { grep -c "^pr checks" "${WORK}/calls"; }
 merges() { grep -cE "^api -X PUT [^ ]*/merge " "${WORK}/calls"; }
 
+# At the default interval, with `sleep` faked: it writes what it was asked to sleep, also between the calls of gh.
+mkdir -p "${WORK}/bin"
+printf '#!/bin/bash\necho "$1" >> "${SLEPT}"\necho "sleep $1" >> "${FAKE_CALLS}"\n' > "${WORK}/bin/sleep"
+chmod +x "${WORK}/bin/sleep"
+waiting() {  # waiting <folder> <PR_LAND_TIMEOUT> <env of the fake gh...> - one wait, leaving <folder>/calls and <folder>/slept
+    local folder="${WORK}/$1" limit="$2"; shift 2
+    mkdir -p "${folder}"; : > "${folder}/calls"; : > "${folder}/slept"
+    (cd "${WORK}" && env -u PR_LAND_INTERVAL "$@" PATH="${WORK}/bin:${PATH}" FAKE_CALLS="${folder}/calls" SLEPT="${folder}/slept" \
+        PR_LAND_GH="${WORK}/gh" PR_LAND_TIMEOUT="${limit}" bash "${LAND}" 7 >/dev/null 2>&1)
+}
+# the two long waits run beside the scenes below and are read after them
+waiting pending "${PER_HOUR_STOP_SEC}" FAKE_CHECKS='[{"name":"gates","bucket":"pending"}]' FAKE_ERROR= &
+waiting going "${PER_HOUR_STOP_SEC}" FAKE_PASS=1 FAKE_GOING=1 FAKE_ERROR= &
+
 out="$(land "GraphQL: Resource not accessible by personal access token (node.statusCheckRollup)")"; code=$?
 check "読めない token では 1 回で止まる (exit ${code}、 読み $(asked) 回)" "$([ "${code}" -eq 1 ] && [ "$(asked)" = 1 ]; echo $?)"
 check "止まる理由と直し方を言う: ${out}" "$([[ "${out}" == *"could not read the checks"* ]] && [[ "${out}" == *"PR_LAND_GH"* ]]; echo $?)"
@@ -60,29 +76,21 @@ check "API の上限では「検査なし」 と言わず、 読めなかった�
     "$([ "${code}" -eq 1 ] && [ "$(asked)" -gt 1 ] && [[ "${out}" == *"gh could not read the checks of #7"*"rate limit"* ]] && [[ "${out}" != *"no check was ever reported"* ]]; echo $?)"
 check "API の上限の間は workflow も数えない" "$(! grep -q 'contents/.github/workflows' "${WORK}/calls"; echo $?)"
 
-# 既定の間隔で訊く回数: sleep を作り物にして、 眠った秒の合計と gh を呼んだ回数から 1 時間あたりを出す
-mkdir -p "${WORK}/bin"
-printf '#!/bin/bash\necho "$1" >> "%s/slept"\n' "${WORK}" > "${WORK}/bin/sleep"
-chmod +x "${WORK}/bin/sleep"
-hourly() {  # hourly <gh の答えを決める環境変数...> - 1 時間 (= LIMIT 秒が在ればそれだけ) 待つ PR 1 本が gh を呼ぶ回数
-    : > "${WORK}/calls"; : > "${WORK}/slept"
-    (cd "${WORK}" && env -u PR_LAND_INTERVAL "$@" PATH="${WORK}/bin:${PATH}" FAKE_CALLS="${WORK}/calls" PR_LAND_GH="${WORK}/gh" PR_LAND_TIMEOUT="${LIMIT:-3600}" \
-        bash "${LAND}" 7 >/dev/null 2>&1)
-    wc -l < "${WORK}/calls" | tr -d ' '
-}
-times="$(hourly FAKE_CHECKS='[{"name":"gates","bucket":"pending"}]' FAKE_ERROR=)"
+# 既定の間隔で訊く回数: 眠った秒の合計と gh を呼んだ回数から 1 時間あたりを出す
+wait
+times="$(per_hour "${WORK}/pending/calls" .)"
 check "既定の間隔では、 検査を 1 時間待っても gh を呼ぶのは 300 回以下 (${times} 回)" "$([ "${times}" -gt 20 ] && [ "${times}" -le 300 ]; echo $?)"
-longest="$(awk '{ if (at < 900 && $1 > most) most = $1; at += $1 + 1 } END { print most + 0 }' "${WORK}/slept")"
+longest="$(awk '{ if (at < 900 && $1 > most) most = $1; at += $1 + 1 } END { print most + 0 }' "${WORK}/pending/slept")"
 check "10 分かかる検査も、 15 分までは 5 秒以下の間隔で見る (一番長い間隔 ${longest} 秒)" "$([ "${longest}" -ge 1 ] && [ "${longest}" -le 5 ]; echo $?)"
-times="$(hourly FAKE_PASS=1 FAKE_GOING=1 FAKE_ERROR=)"
+times="$(per_hour "${WORK}/going/calls" .)"
 check "載った検査が通って run を待つ間も 300 回以下 (${times} 回)" "$([ "${times}" -gt 20 ] && [ "${times}" -le 300 ]; echo $?)"
-longest="$(awk '{ if (at < 180 && $1 > most) most = $1; at += $1 + 1 } END { print most + 0 }' "${WORK}/slept")"
+longest="$(awk '{ if (at < 180 && $1 > most) most = $1; at += $1 + 1 } END { print most + 0 }' "${WORK}/going/slept")"
 check "最初の 3 分は 5 秒以下の間隔で見る (一番長い間隔 ${longest} 秒)" "$([ "${longest}" -ge 1 ] && [ "${longest}" -le 5 ]; echo $?)"
-LIMIT=100 hourly FAKE_ERROR='Post "https://api.github.com/graphql": operation timed out' >/dev/null
-longest="$(sort -n "${WORK}/slept" | tail -n 1)"
+waiting cut 100 FAKE_ERROR='Post "https://api.github.com/graphql": operation timed out'
+longest="$(sort -n "${WORK}/cut/slept" | tail -n 1)"
 check "網の切れで読めなかった後は、 長く空けずに訊き直す (一番長い間隔 ${longest} 秒)" "$([ "${longest:-99}" -le 5 ]; echo $?)"
-LIMIT=100 hourly FAKE_ERROR="HTTP 403: API rate limit exceeded for user ID 1" >/dev/null
-longest="$(sort -n "${WORK}/slept" | head -n 1)"
+waiting limited 100 FAKE_ERROR="HTTP 403: API rate limit exceeded for user ID 1"
+longest="$(sort -n "${WORK}/limited/slept" | head -n 1)"
 check "API の上限で読めなかった後は 60 秒空ける (一番短い間隔 ${longest} 秒)" "$([ "${longest:-0}" -ge 60 ]; echo $?)"
 
 if [ "${fails}" -eq 0 ]; then

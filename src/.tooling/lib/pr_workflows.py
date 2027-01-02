@@ -9,7 +9,7 @@
 `paths` と `types` の絞りは見ず、 走ると数える。
 YAML の全部は読まず、 依存を足さない自前の読み手で `on:` の値だけを読む。 読めない形 (= アンカー・別名・タグ・複数の文書・
 `|` `>` の文の塊・JSON の形の文書・読めない pattern) は「走る」 と数える。 空待ちは遅いだけだが、 走る検査を待たずに merge すると
-赤のまま入るためだ。 試験は tests/test-pr-land.sh。
+赤のまま入るためだ。 試験は tests/test-pr-land-repo.sh。
 
   python3 .tooling/lib/pr_workflows.py --base <base の branch> --head <head の branch> <workflow の file>...
       (= 検査を作る本数を 1 行。 読めない file も作ると数える)

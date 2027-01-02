@@ -60,16 +60,19 @@ def format_time(moment: datetime) -> str:
 
 
 def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pull: dict[str, Any],
-                now: datetime, tier: str = "", passed_at: str = "") -> dict[str, Any]:
+                now: datetime, tier: str = "", passed_at: str = "", own_head: str = "") -> dict[str, Any]:
     """pr-land.jsonl の 1 行。 `pull` は `gh pr view --json mergedAt,commits` の JSON (= 読めなければ空の dict)。
 
     `push_to_merge_sec` は PR の先頭の commit の時刻から merge までの秒で、 どちらかの時刻が無い時は None。
+    着地の道具が待つ間に PR を base へ追いつかせた時は、 その前の先頭の sha を `own_head` で受け、 そこから数えて
+    `caught_up` の欄を足す (= 道具が足した commit から数えると、 それまでに待った分だけ短く出る)。
     `ts` は merge の時刻、 無ければ `now`。 `tier` は merge を打った階層で、 渡した時だけ行に `tier` の欄を足す。
     `passed_at` は着地の道具が緑を読んだ時刻で、 同じく渡した時だけ足す。"""
     merged_at = parse_time(pull.get("mergedAt"))
-    commits = pull.get("commits") or []
-    head = commits[-1] if commits and isinstance(commits[-1], dict) else {}
-    pushed_at = parse_time(head.get("committedDate"))
+    commits = [each for each in pull.get("commits") or [] if isinstance(each, dict)]
+    if own_head:
+        commits = [each for each in commits if each.get("oid") == own_head]
+    pushed_at = parse_time(commits[-1].get("committedDate")) if commits else None
     push_to_merge = int((merged_at - pushed_at).total_seconds()) if merged_at and pushed_at else None
     record: dict[str, Any] = {
         "ts": format_time(merged_at or now),
@@ -83,6 +86,8 @@ def land_record(repo: str, pr: int, checks_wait_sec: int, merge_commit: str, pul
         record["tier"] = tier
     if passed_at:
         record["passed_at"] = passed_at
+    if own_head:
+        record["caught_up"] = True
     return record
 
 

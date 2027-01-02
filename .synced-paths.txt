@@ -263,6 +263,16 @@ load.txt
 .tooling/tests/test-claude-launch.sh
 .tooling/tests/test-loft-pages-line.sh
 .tooling/tests/test-pr-land.sh
+.tooling/tests/test-pr-land-skipped.sh
+.tooling/tests/test-pr-land-wait.sh
+.tooling/tests/test-pr-land-request.sh
+.tooling/tests/test-pr-land-after.sh
+.tooling/tests/test-pr-land-repo.sh
+.tooling/tests/test-pr-land-kick.sh
+.tooling/tests/test-pr-land-kick-again.sh
+.tooling/tests/test-pr-land-peer.sh
+.tooling/tests/test-pr-land-expect.sh
+.tooling/tests/helpers/pr_land_fixture.sh   # test-pr-land.sh と test-pr-land-<まとまり>.sh が読む作り物と共通の部品
 .tooling/tests/test-pr-land-checks.sh
 .tooling/tests/test-pr-land-no-answer.sh
 .tooling/tests/test-pr-land-catch-up.sh

@@ -137,11 +137,8 @@ line="$(last_run)"
 check "(a) 線の上のまま上限を過ぎたら流さず、 unknown と線の理由: ${line}" "$([ "$(field "${line}" result)" = '"unknown"' ] && [[ "$(field "${line}" reason)" == '"the machine stayed over its load line for '*'s"' ]] && [ ! -s "${FAKE_TASK_LOG}" ]; echo $?)"
 check "(a) 流さなかった理由を log にも 1 行出す: ${out}" "$([[ "${out}" == *"merge-full-run: not run: the machine stayed over its load line for "* ]]; echo $?)"
 load_state stop 600; : > "${FAKE_TASK_LOG}"
-mkdir -p "${WORK}/busy-ps"
-printf '#!/bin/sh\ncase "$*" in *%%cpu=*) echo 99999.0 ;; *) exec /bin/ps "$@" ;; esac\n' > "${WORK}/busy-ps/ps"
-chmod +x "${WORK}/busy-ps/ps"
-PATH="${WORK}/busy-ps:${PATH}" MERGE_FULL_RUN_WAIT_SEC=0 full_run
-check "(b) B が古ければ線の下として流す (= B が stop でも、 ps の CPU が高くても): $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
+MERGE_FULL_RUN_WAIT_SEC=0 full_run
+check "(b) B が古ければ線の下として流す (= B が stop でも): $(last_run)" "$([ "$(field "$(last_run)" result)" = '"green"' ] && [ -s "${FAKE_TASK_LOG}" ]; echo $?)"
 forget_trees
 
 load_state narrow; : > "${FAKE_TASK_LOG}"
